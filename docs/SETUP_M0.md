@@ -124,21 +124,27 @@ GitHub → Settings → Developer settings → Personal access tokens → **Fine
 
 ---
 
-## 5. Claude API 키
+## 5. OpenAI API 키
 
-1. https://console.anthropic.com → 결제 수단 등록 또는 크레딧 충전
-2. **월 사용 한도(spend limit)** 설정을 권장합니다 (예: $10). 예상 사용량은 한 달 $1~2 수준입니다.
-3. API Keys → Create Key (이름 예: `wine-diary-macmini`)
-4. 맥미니에서 키를 파일에 직접 붙여넣습니다.
+> ChatGPT Plus 같은 ChatGPT 구독과 API 요금은 **별개**입니다. API는 따로 결제(크레딧 충전)해야 합니다.
+
+1. https://platform.openai.com 에 로그인합니다(ChatGPT와 같은 계정을 써도 됩니다).
+2. **Settings → Billing**에서 결제 수단을 등록하고 크레딧을 충전합니다(예: $5~10). 자동 충전(auto recharge)은 꺼 두는 것을 권장합니다.
+3. (권장) **Projects**에서 `wine-diary` 프로젝트를 만들고, 그 프로젝트의 **Limits**에서 월 예산(예: $10)을 설정합니다.
+4. **API keys → Create new secret key**
+   - Name: `wine-diary-macmini`
+   - Project: `wine-diary` (만들었다면)
+   - Permissions: All (기본값)
+5. `sk-`로 시작하는 키가 **한 번만** 보이니 바로 복사합니다. 대화창에는 붙여넣지 마세요.
+6. 맥미니에서 키를 파일에 직접 붙여넣습니다.
 
    ```bash
-   cd ~/wine-diary
-   cp server/.env.example server/.env
-   chmod 600 server/.env
-   nano server/.env      # ANTHROPIC_API_KEY= 뒤에 붙여넣고 저장
+   nano ~/wine-diary/server/.env
    ```
 
-점검 스크립트는 키가 **있는지만** 확인하고 값은 보여 주지 않습니다.
+   `AI_PROVIDER=openai`인지 확인하고, `OPENAI_API_KEY=` 뒤에 키를 붙여넣은 뒤 `Ctrl+O` → Enter → `Ctrl+X`로 저장합니다.
+
+점검 스크립트는 `AI_PROVIDER`에 맞는 키가 **있는지만** 확인하고 값은 보여 주지 않습니다.
 
 ---
 
@@ -164,13 +170,28 @@ tailscale serve --https=443 off
 kill %1
 ```
 
+### 폰에서 이름 주소가 안 열릴 때 (2026-11-08 아이폰에서 겪은 사례)
+
+증상: PC에서는 열리는데 폰에서는 `https://selee-macmini.tail848bb5.ts.net`이 열리지 않고, 맥미니에 요청 기록도 남지 않습니다. 반면 Tailscale IP(`100.84.59.57`)로는 접속됩니다.
+
+원인: 폰이 `*.ts.net` 이름을 찾지 못하는 **DNS 문제**입니다. Tailscale 연결 자체는 정상입니다.
+
+확인할 것 (실제 원인은 **AdGuard**였음)
+1. AdGuard, NextDNS, 1.1.1.1 같은 **DNS 앱이나 프로파일** (아이폰: 설정 → 일반 → VPN 및 기기 관리 → DNS)
+   - 계속 쓰려면 그 앱 설정에서 `ts.net`을 예외(제외 도메인)로 추가합니다.
+2. iCloud 비공개 릴레이, 와이파이별 'IP 주소 추적 제한'
+3. 안드로이드: 설정의 개인 DNS(Private DNS)가 특정 주소로 되어 있으면 '자동'으로 바꿉니다.
+4. 설정을 바꾼 뒤에는 비행기 모드를 켰다 꺼서 DNS 캐시를 비웁니다.
+5. 그래도 안 되면 Tailscale 관리 화면 → DNS → Global nameservers를 추가하고 **Override DNS servers**를 켭니다.
+
 ---
 
 ## 7. M0 완료 체크리스트
 
-- [ ] PC에서 push한 커밋을 맥미니에서 `git pull`로 받음
-- [ ] `bash ops/bootstrap-mac.sh` 결과에 '필요' 항목이 없음
-- [ ] 아이폰과 안드로이드에서 테스트 페이지가 열림
-- [ ] (선택) PC에서 `ssh <맥미니 사용자>@<맥미니 이름>` 접속됨
+- [x] PC에서 push한 커밋을 맥미니에서 받음 (`~/wine-diary`, 2026-11-08)
+- [x] `bash ops/bootstrap-mac.sh` 결과에 '필요' 항목이 없음 (OK 21 · 필요 0)
+- [x] 아이폰에서 테스트 페이지가 열림 (2026-11-08)
+- [ ] 안드로이드에서 테스트 페이지가 열림 (보류: 아직 Tailscale 네트워크에 없음)
+- [x] PC에서 `ssh selee@selee-macmini` 접속됨 (키 인증)
 
 모두 끝나면 Claude에게 알려 주세요. M1(뼈대 배포와 폰 기능 검증)으로 넘어갑니다.

@@ -123,7 +123,9 @@ need_pkg() {
     ok "$3: $("$1" --version 2>&1 | head -n 1 | cut -c 1-60)"
   elif [ "$INSTALL" = "1" ] && [ "$BREW" = "1" ]; then
     echo "  ... brew install $2"
-    brew install "$2"
+    # </dev/null: 스크립트를 표준 입력으로 실행할 때(ssh ... 'bash -s' < 스크립트)
+    # 설치 명령이 남은 스크립트 내용을 읽어 가지 않도록 막는다.
+    brew install "$2" </dev/null
     if have "$1"; then ok "$3 설치 완료"; else fail "$3 설치 실패"; fi
   else
     fail "$3 없음"
@@ -148,7 +150,7 @@ if have uv; then
     ok "Python 3.12 (uv)"
   elif [ "$INSTALL" = "1" ]; then
     echo "  ... uv python install 3.12"
-    uv python install 3.12
+    uv python install 3.12 </dev/null
     if uv python find 3.12 >/dev/null 2>&1; then ok "Python 3.12 설치 완료"; else fail "Python 3.12 설치 실패"; fi
   else
     fail "Python 3.12 없음"
@@ -262,11 +264,23 @@ section "앱 설정 (server/.env)"
 envf="$REPO_DIR/server/.env"
 if [ -f "$envf" ]; then
   ok "server/.env 있음"
-  if grep -Eq '^ANTHROPIC_API_KEY=[^[:space:]]+' "$envf"; then
-    ok "ANTHROPIC_API_KEY 값 있음 (값은 표시하지 않음)"
-  else
-    fail "ANTHROPIC_API_KEY 비어 있음"
-    hint "nano server/.env 로 열어 직접 입력"
+  # AI_PROVIDER에 맞는 API 키가 채워져 있는지 확인 (값은 출력하지 않음)
+  provider="$(grep -E '^AI_PROVIDER=' "$envf" | tail -n 1 | cut -d= -f2- | tr -d " \"'\r" || true)"
+  keyvar=""
+  case "$provider" in
+    openai) keyvar="OPENAI_API_KEY" ;;
+    claude) keyvar="ANTHROPIC_API_KEY" ;;
+    fake)   warn "AI_PROVIDER=fake (개발용. 실제 AI를 호출하지 않음)" ;;
+    *)      fail "AI_PROVIDER 값이 올바르지 않음 (${provider:-비어 있음})"
+            hint "server/.env 에서 openai, claude, fake 중 하나로 설정" ;;
+  esac
+  if [ -n "$keyvar" ]; then
+    if grep -Eq "^${keyvar}=[^[:space:]]+" "$envf"; then
+      ok "AI_PROVIDER=$provider, $keyvar 값 있음 (값은 표시하지 않음)"
+    else
+      fail "$keyvar 비어 있음 (AI_PROVIDER=$provider)"
+      hint "nano server/.env 로 열어 직접 입력"
+    fi
   fi
   mode="$(file_mode "$envf")"
   if [ "$mode" = "600" ] || [ "$mode" = "400" ]; then

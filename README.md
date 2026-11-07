@@ -16,7 +16,7 @@
 ## 구성
 
 ```
-폰 (PWA) ──HTTPS(Tailscale)──▶ 맥미니: FastAPI + SQLite + Whisper ──▶ Claude API
+폰 (PWA) ──HTTPS(Tailscale)──▶ 맥미니: FastAPI + SQLite + Whisper ──▶ OpenAI API
 ```
 
 ```
@@ -40,6 +40,6 @@ bash ops/bootstrap-mac.sh --install  # 빠진 프로그램 설치 (uv, Node.js, 
 
 ## 비밀 정보 규칙
 
-- Claude API 키는 맥미니의 `server/.env`에만 둡니다(git 제외).
+- AI API 키(OpenAI)는 맥미니의 `server/.env`에만 둡니다(git 제외).
 - GitHub 인증 정보는 각 기기의 `~/.netrc`로 관리합니다.
 - 키와 토큰은 코드, 커밋, 대화창에 넣지 않습니다.

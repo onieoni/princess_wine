@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# 와인일기 배포 (맥미니에서 실행)
+#   최신 코드 받기 → 서버 의존성 → 웹앱 빌드 → 서비스 재시작 → 상태 확인 → HTTPS 연결
+#
+# 사용법:
+#   맥미니에서:  bash ~/wine-diary/ops/deploy.sh
+#   이 PC에서:   ssh selee@selee-macmini 'bash ~/wine-diary/ops/deploy.sh'
+#   --no-pull   git pull 없이 지금 코드로만 배포
+
+set -euo pipefail
+
+PULL=1
+for arg in "$@"; do
+  case "$arg" in
+    --no-pull) PULL=0 ;;
+    -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
+    *) echo "알 수 없는 옵션: $arg" >&2; exit 2 ;;
+  esac
+done
+
+[ "$(uname -s)" = "Darwin" ] || { echo "맥미니(macOS)에서 실행하세요." >&2; exit 1; }
+
+REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+LABEL="local.winediary.server"
+PORT=8000
+PLIST_SRC="$REPO_DIR/ops/launchd/$LABEL.plist"
+PLIST_DST="$HOME/Library/LaunchAgents/$LABEL.plist"
+LOG_DIR="$HOME/Library/Logs/wine-diary"
+TS="/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+command -v tailscale >/dev/null 2>&1 && TS="tailscale"
+
+if ! command -v brew >/dev/null 2>&1 && [ -x /opt/homebrew/bin/brew ]; then
+  eval "$(/opt/homebrew/bin/brew shellenv)"
+fi
+
+step() { printf '\n==> %s\n' "$1"; }
+
+cd "$REPO_DIR"
+
+if [ "$PULL" = "1" ]; then
+  step "최신 코드 받기"
+  if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+    echo "맥미니 저장소에 커밋되지 않은 변경이 있어 중단합니다:" >&2
+    git status --short --untracked-files=no >&2
+    exit 1
+  fi
+  GIT_TERMINAL_PROMPT=0 git pull --ff-only </dev/null
+fi
+git log --oneline -1
+
+step "서버 의존성 (uv sync)"
+(cd server && uv sync --frozen --no-dev </dev/null)
+
+step "웹앱 빌드"
+(cd web && npm ci --no-audit --no-fund </dev/null && npm run -s build </dev/null)
+
+step "서비스 등록·재시작 (launchd)"
+mkdir -p "$LOG_DIR" "$HOME/Library/LaunchAgents"
+sed -e "s|__REPO_DIR__|$REPO_DIR|g" -e "s|__LOG_DIR__|$LOG_DIR|g" -e "s|__PORT__|$PORT|g" \
+  "$PLIST_SRC" > "$PLIST_DST.tmp"
+mv "$PLIST_DST.tmp" "$PLIST_DST"
+domain="gui/$(id -u)"
+if launchctl print "$domain/$LABEL" >/dev/null 2>&1; then
+  launchctl bootout "$domain/$LABEL" 2>/dev/null || true
+  # 이전 서비스가 완전히 내려갈 때까지 잠시 기다린다
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    launchctl print "$domain/$LABEL" >/dev/null 2>&1 || break
+    sleep 0.5
+  done
+fi
+launchctl bootstrap "$domain" "$PLIST_DST"
+
+step "상태 확인"
+ok=0
+for _ in $(seq 1 30); do
+  if curl -fsS "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1; then ok=1; break; fi
+  sleep 0.5
+done
+if [ "$ok" != "1" ]; then
+  echo "서버가 응답하지 않습니다. 최근 로그:" >&2
+  tail -n 40 "$LOG_DIR/server.log" >&2 || true
+  exit 1
+fi
+curl -fsS "http://127.0.0.1:$PORT/api/health"
+echo
+
+step "HTTPS 연결 (tailscale serve)"
+"$TS" serve --bg "$PORT" >/dev/null
+"$TS" serve status
+
+echo
+echo "배포 완료. 로그: $LOG_DIR/server.log"

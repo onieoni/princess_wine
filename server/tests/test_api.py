@@ -1,0 +1,91 @@
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 100
+M4A = b"\x00\x00\x00\x20ftypM4A " + b"\x00" * 100
+WEBM = b"\x1a\x45\xdf\xa3" + b"\x00" * 100
+
+
+def test_health(client):
+    res = client.get("/api/health")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "ok"
+    assert body["data_dir_writable"] is True
+    assert body["web_built"] is False
+
+
+def test_upload_photo_saved_with_detected_format(client, settings):
+    res = client.post("/api/test-upload", data={"kind": "photo"},
+                      files={"file": ("IMG_0001.jpg", JPEG, "image/jpeg")})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["detected_format"] == "jpeg"
+    assert body["received_bytes"] == len(JPEG)
+    assert body["duration_sec"] is None
+    saved = settings.data_path / "m1-test" / body["saved_as"]
+    assert saved.read_bytes() == JPEG
+    assert saved.suffix == ".jpg"
+
+
+def test_upload_audio_formats(client):
+    for blob, fmt in ((M4A, "m4a"), (WEBM, "webm")):
+        res = client.post("/api/test-upload", data={"kind": "audio"},
+                          files={"file": ("rec", blob, "audio/whatever")})
+        assert res.status_code == 200
+        assert res.json()["detected_format"] == fmt
+
+
+def test_upload_rejects_unknown_kind(client):
+    res = client.post("/api/test-upload", data={"kind": "video"},
+                      files={"file": ("a.jpg", JPEG, "image/jpeg")})
+    assert res.status_code == 400
+
+
+def test_upload_rejects_empty_file(client):
+    res = client.post("/api/test-upload", data={"kind": "photo"},
+                      files={"file": ("a.jpg", b"", "image/jpeg")})
+    assert res.status_code == 400
+
+
+def test_upload_too_large_is_rejected_and_not_kept(client, settings):
+    big = JPEG + b"\x00" * (settings.max_upload_bytes + 1)
+    res = client.post("/api/test-upload", data={"kind": "photo"},
+                      files={"file": ("big.jpg", big, "image/jpeg")})
+    assert res.status_code == 413
+    leftovers = list((settings.data_path / "m1-test").iterdir())
+    assert leftovers == []
+
+
+def test_unknown_api_returns_404(client):
+    assert client.get("/api/nope").status_code == 404
+    assert client.post("/api/nope").status_code == 404
+
+
+def test_web_not_built_returns_503(client):
+    assert client.get("/").status_code == 503
+
+
+def test_web_serves_index_and_spa_fallback(client, built_web):
+    for path in ("/", "/wines/123"):
+        res = client.get(path)
+        assert res.status_code == 200
+        assert "와인일기" in res.text
+        assert res.headers["cache-control"] == "no-cache"
+
+
+def test_web_cache_headers(client, built_web):
+    assert client.get("/sw.js").headers["cache-control"] == "no-cache"
+    manifest = client.get("/manifest.webmanifest")
+    assert manifest.headers["content-type"].startswith("application/manifest+json")
+    asset = client.get("/assets/app-abc123.js")
+    assert "immutable" in asset.headers["cache-control"]
+    assert "cache-control" not in client.get("/icons/icon-192.png").headers
+
+
+def test_web_missing_file_is_404_not_index(client, built_web):
+    assert client.get("/assets/missing.js").status_code == 404
+
+
+def test_web_blocks_path_traversal(client, built_web, settings):
+    secret = settings.web_dist.parent / "secret.txt"
+    secret.write_text("secret", encoding="utf-8")
+    res = client.get("/..%2Fsecret.txt")
+    assert "secret" not in res.text

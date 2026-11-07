@@ -29,14 +29,36 @@ wine-diary/
 
 ## 현재 상태
 
-**M0 — 준비 단계.** 진행 방법은 [docs/SETUP_M0.md](docs/SETUP_M0.md)를 참고하세요.
+**M1 — 뼈대 배포와 폰 기능 검증.** 앱 주소: https://selee-macmini.tail848bb5.ts.net (Tailscale 연결 필요)
 
-맥미니 환경 점검:
+## 개발 (Windows PC)
 
 ```bash
-bash ops/bootstrap-mac.sh            # 점검만 (아무것도 바꾸지 않음)
-bash ops/bootstrap-mac.sh --install  # 빠진 프로그램 설치 (uv, Node.js, ffmpeg, Python 3.12)
+# 서버: 테스트, 실행 (uv 필요)
+cd server
+uv sync
+uv run pytest
+uv run uvicorn app.main:app --port 8000
+
+# 웹: 개발 서버 (/api 요청은 127.0.0.1:8000으로 넘김)
+cd web
+npm install
+npm run dev
+npm run icons   # 앱 아이콘 다시 만들기 (public/icons, apple-touch-icon.png)
 ```
+
+## 맥미니 운영
+
+```bash
+bash ops/bootstrap-mac.sh            # 환경 점검 (아무것도 바꾸지 않음)
+bash ops/bootstrap-mac.sh --install  # 빠진 프로그램 설치 (uv, Node.js, ffmpeg, Python 3.12)
+bash ops/deploy.sh                   # 최신 코드 받기 → 빌드 → 서비스 재시작 → HTTPS 연결
+```
+
+이 PC에서 배포: `ssh selee@selee-macmini 'bash ~/wine-diary/ops/deploy.sh'`
+
+- 서비스: launchd `local.winediary.server` (127.0.0.1:8000), 로그 `~/Library/Logs/wine-diary/server.log`
+- 데이터: `~/wine-diary-data/` (저장소 바깥)
 
 ## 비밀 정보 규칙
 

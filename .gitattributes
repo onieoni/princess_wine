@@ -1,0 +1,17 @@
+# Windows에서 개발하고 macOS에서 실행하므로 줄바꿈을 LF로 통일한다.
+# (CRLF가 섞이면 맥미니에서 셸 스크립트가 실행되지 않는다.)
+* text=auto eol=lf
+
+*.sh   text eol=lf
+*.plist text eol=lf
+
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.webp binary
+*.ico  binary
+*.heic binary
+*.m4a  binary
+*.mp4  binary
+*.webm binary
+*.wav  binary

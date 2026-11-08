@@ -1,16 +1,20 @@
 // 서버에서 받은 값을 폰 저장소에 넣는다. 아직 못 보낸 수정은 그 위에 다시 덧씌운다.
 import {
   ApiError,
+  getCellarItem,
   getTasting,
   getWine,
+  listCellar,
   listTastings,
+  type CellarDetail,
+  type CellarPatch,
   type TastingDetail,
   type TastingPatch,
   type TastingSummary,
   type Wine,
   type WineBrief,
 } from "../api";
-import { db, type LocalTasting, type OutboxEntry } from "./db";
+import { db, type LocalCellarItem, type LocalTasting, type OutboxEntry } from "./db";
 
 export const LIST_PAGE = 20;
 const DRAFT_LIMIT = 50;
@@ -231,10 +235,12 @@ export async function loadMoreTastings(cursor: string): Promise<{ nextCursor: st
 
 /** 서버 와인 정보를 폰에 넣고, 그 와인을 가리키는 기록의 요약도 바꾼다. */
 export async function saveWine(wine: Wine): Promise<void> {
-  await db.transaction("rw", [db.wines, db.tastings, db.outbox], async () => {
+  await db.transaction("rw", [db.wines, db.tastings, db.outbox, db.cellar], async () => {
     await db.wines.put(wine);
     const linked = await db.tastings.filter((t) => t.wine?.id === wine.id).toArray();
     for (const t of linked) await db.tastings.put(await overlay({ ...t, wine: toBrief(wine) }));
+    const items = await db.cellar.filter((c) => c.wine?.id === wine.id).toArray();
+    for (const c of items) await db.cellar.put({ ...c, wine: toBrief(wine) });
   });
 }
 
@@ -260,13 +266,123 @@ export function isDeletedLocally(id: string): boolean {
 
 /** 폰에서 만든 와인 ID를 서버가 돌려준 ID로 바꾼다 (같은 와인이 이미 서버에 있을 때). */
 export async function remapWine(from: string, to: string): Promise<void> {
-  await db.transaction("rw", [db.outbox, db.wines, db.tastings], async () => {
+  await db.transaction("rw", [db.outbox, db.wines, db.tastings, db.cellar], async () => {
     await db.outbox.toCollection().modify((e) => {
       if (e.op === "tasting" && e.patch.wine_id === from) e.patch = { ...e.patch, wine_id: to };
+      if (e.op === "cellar-put" && e.patch.wine_id === from) e.patch = { ...e.patch, wine_id: to };
       if ((e.op === "wine-put" || e.op === "wine-patch") && e.id === from) e.id = to;
     });
     await db.wines.delete(from);
     const linked = await db.tastings.filter((t) => t.wine?.id === from).toArray();
     for (const t of linked) await db.tastings.put({ ...t, wine: t.wine && { ...t.wine, id: to } });
+    const items = await db.cellar.filter((c) => c.wine?.id === from).toArray();
+    for (const c of items) await db.cellar.put({ ...c, wine: c.wine && { ...c.wine, id: to } });
   });
+}
+
+// --- 셀러 (M11): 기록과 같은 방식 — 서버 값 위에 아직 못 보낸 수정을 덧씌운다 ---
+const deletedCellarIds = new Set<string>();
+
+export function rememberDeletedCellar(id: string): void {
+  deletedCellarIds.add(id);
+}
+
+export function emptyCellarItem(id: string): LocalCellarItem {
+  const now = new Date().toISOString();
+  return {
+    id,
+    wine: null,
+    quantity: 1,
+    price_krw: null,
+    shop: null,
+    purchased_on: null,
+    memo: null,
+    source: "manual",
+    thumb_url: null,
+    pending_jobs: 0,
+    created_at: now,
+    updated_at: now,
+    photos: [],
+    jobs: [],
+    wine_stats: null,
+    drunk: [],
+    synced: false,
+    full: true,
+  };
+}
+
+export function applyCellarPatch(rec: LocalCellarItem, patch: CellarPatch, wine?: WineBrief | null): LocalCellarItem {
+  const next: LocalCellarItem = { ...rec, updated_at: new Date().toISOString() };
+  for (const [key, value] of Object.entries(patch)) {
+    if (key === "wine_id") {
+      if (wine !== undefined) next.wine = wine;
+      continue;
+    }
+    (next as Record<string, unknown>)[key] = value;
+  }
+  return next;
+}
+
+async function overlayCellar(rec: LocalCellarItem): Promise<LocalCellarItem> {
+  const entries = (await db.outbox.where("cellarItemId").equals(rec.id).sortBy("seq")).filter(isLive);
+  let out = rec;
+  for (const e of entries) {
+    if (e.op !== "cellar-put") continue;
+    const wine = "wine_id" in e.patch ? await briefFor(e.patch.wine_id) : undefined;
+    out = applyCellarPatch(out, e.patch, wine);
+  }
+  return out;
+}
+
+async function cellarDeletePending(id: string): Promise<boolean> {
+  if (deletedCellarIds.has(id)) return true;
+  const n = await db.outbox.where("cellarItemId").equals(id).filter((e) => e.op === "cellar-delete").count();
+  return n > 0;
+}
+
+export async function mergeCellarDetail(detail: CellarDetail): Promise<void> {
+  await db.transaction("rw", [db.cellar, db.outbox, db.wines], async () => {
+    if (await cellarDeletePending(detail.id)) return;
+    await db.cellar.put(await overlayCellar({ ...detail, synced: true, full: true }));
+  });
+}
+
+/** 셀러 전체를 서버에서 받아 폰에 넣고, 서버에서 사라진 항목은 폰에서도 지운다. */
+export async function refreshCellar(): Promise<void> {
+  const items = await listCellar();
+  await db.transaction("rw", [db.cellar, db.outbox, db.wines], async () => {
+    for (const item of items) {
+      if (await cellarDeletePending(item.id)) continue;
+      const existing = await db.cellar.get(item.id);
+      const base: LocalCellarItem = existing?.full
+        ? { ...existing, ...item, synced: true }
+        : { ...emptyCellarItem(item.id), ...item, synced: true, full: false };
+      await db.cellar.put(await overlayCellar(base));
+    }
+    const seen = new Set(items.map((i) => i.id));
+    const busy = new Set((await db.outbox.filter(isLive).toArray()).map((e) => e.cellarItemId));
+    const stale = await db.cellar.filter((c) => c.synced && !seen.has(c.id) && !busy.has(c.id)).primaryKeys();
+    await db.cellar.bulkDelete(stale);
+  });
+}
+
+export async function refreshCellarItem(id: string): Promise<"ok" | "gone"> {
+  const local = await db.cellar.get(id);
+  if (local && !local.synced) {
+    const waiting = await db.outbox.where("cellarItemId").equals(id).filter(isLive).count();
+    if (waiting > 0) return "ok"; // 폰에서 막 만든 항목
+  }
+  try {
+    await mergeCellarDetail(await getCellarItem(id));
+    return "ok";
+  } catch (err) {
+    if (!(err instanceof ApiError && err.status === 404)) throw err;
+    if (!local) return "gone";
+    const pending = await db.outbox.where("cellarItemId").equals(id).filter(isLive).count();
+    if (local.synced && pending === 0) {
+      await db.cellar.delete(id);
+      return "gone";
+    }
+    return "ok";
+  }
 }

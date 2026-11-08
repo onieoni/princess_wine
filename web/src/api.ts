@@ -49,7 +49,8 @@ export type Job = {
 
 export type Photo = {
   id: string;
-  tasting_id: string;
+  tasting_id: string | null;
+  cellar_item_id?: string | null; // 셀러에 넣은 병 사진 (M11)
   kind: "label" | "bottle" | "other";
   url: string;
   thumb_url: string;
@@ -111,6 +112,7 @@ export type LookupMatch = WineListItem & {
     price_band: PriceBand | null;
     repurchase: Repurchase | null;
   }[];
+  cellar_quantity?: number; // 셀러에 남은 병 수 (0.11 서버부터)
 };
 
 export type LookupResult = {
@@ -129,6 +131,8 @@ export type LookupResult = {
 };
 
 export type TastingDetail = WineTasting & {
+  /** 셀러에서 '마시기'로 시작한 기록 (M11) */
+  cellar_item_id?: string | null;
   /** 0.8 서버부터. 폰에 저장된 예전 기록에는 없을 수 있음 */
   wine_history?: WineHistory | null;
   note: string | null;
@@ -161,6 +165,7 @@ export type Wine = {
   abv: number | null;
   cover_thumb_url: string | null;
   cover_url?: string | null; // 0.6 서버부터 (폰에 저장된 예전 값에는 없을 수 있음)
+  cellar_quantity?: number; // 셀러에 남은 병 수 (0.11 서버부터)
   tastings: WineTasting[];
   created_at: string;
   updated_at: string;
@@ -178,8 +183,51 @@ export type TastingPatch = Partial<
     food_pairing: string | null;
     summary: string | null;
     note: string | null;
+    cellar_item_id: string | null;
   }
 >;
+
+/** 병당 가격(원) → 가격대 (셀러에서 마시기) */
+export function priceBandOf(krw: number | null | undefined): PriceBand | null {
+  if (krw === null || krw === undefined) return null;
+  if (krw < 10_000) return "under_10k";
+  if (krw < 30_000) return "10k_30k";
+  if (krw < 50_000) return "30k_50k";
+  if (krw < 100_000) return "50k_100k";
+  return "over_100k";
+}
+
+/** 셀러 항목 (M11) */
+export type CellarSource = "manual" | "photo" | "import";
+export type CellarItem = {
+  id: string;
+  wine: WineBrief | null;
+  quantity: number;
+  price_krw: number | null; // 병당 가격(원)
+  shop: string | null;
+  purchased_on: string | null; // YYYY-MM-DD
+  memo: string | null;
+  source: CellarSource;
+  thumb_url: string | null;
+  pending_jobs: number;
+  created_at: string;
+  updated_at: string;
+};
+export type CellarDetail = CellarItem & {
+  photos: Photo[];
+  jobs: Job[];
+  wine_stats: WineListItem | null;
+  drunk: TastingSummary[];
+};
+export type CellarPatch = Partial<{
+  wine_id: string | null;
+  quantity: number;
+  price_krw: number | null;
+  shop: string | null;
+  purchased_on: string | null;
+  memo: string | null;
+  source: CellarSource;
+}>;
 
 export type WinePatch = Partial<{
   name: string | null;
@@ -278,9 +326,16 @@ export const deleteTasting = (id: string) => request<void>(`/api/tastings/${id}`
 export const restructure = (id: string) => request<TastingDetail>(`/api/tastings/${id}/structure`, { method: "POST" });
 export const retryJobs = (id: string) => request<TastingDetail>(`/api/tastings/${id}/retry`, { method: "POST" });
 
-export function uploadPhoto(photoId: string, tastingId: string, blob: Blob, kind: Photo["kind"] = "label") {
+/** 사진 올리기: 기록의 사진(tastingId) 또는 셀러에 넣을 병 사진(cellarItemId) */
+export function uploadPhoto(
+  photoId: string,
+  owner: { tastingId?: string | null; cellarItemId?: string | null },
+  blob: Blob,
+  kind: Photo["kind"] = "label",
+) {
   const form = new FormData();
-  form.append("tasting_id", tastingId);
+  if (owner.tastingId) form.append("tasting_id", owner.tastingId);
+  if (owner.cellarItemId) form.append("cellar_item_id", owner.cellarItemId);
   form.append("kind", kind);
   form.append("file", blob, "photo.jpg");
   return request<Photo>(`/api/photos/${photoId}`, { method: "PUT", body: form });
@@ -292,6 +347,12 @@ export const patchWine = (id: string, patch: WinePatch) => request<Wine>(`/api/w
 
 // --- 재시음 매칭·매장에서 찾아보기 (M8) ---
 export const listWines = () => request<WineListItem[]>("/api/wines");
+
+// --- 셀러 (M11) ---
+export const listCellar = () => request<CellarItem[]>("/api/cellar");
+export const getCellarItem = (id: string) => request<CellarDetail>(`/api/cellar/${id}`);
+export const putCellarItem = (id: string, patch: CellarPatch) => request<CellarDetail>(`/api/cellar/${id}`, json("PUT", patch));
+export const deleteCellarItem = (id: string) => request<void>(`/api/cellar/${id}`, { method: "DELETE" });
 
 // --- 검색 (M9) ---
 export const searchTastings = (params: URLSearchParams) => request<SearchPage>(`/api/search?${params}`);

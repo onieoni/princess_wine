@@ -6,7 +6,7 @@ from datetime import datetime
 from sqlalchemy import func
 from sqlmodel import Session, col, select
 
-from ..models import Photo, Tasting, Wine
+from ..models import CellarItem, Photo, Tasting, Wine
 from ..timeutil import to_utc
 from .matching import Related, find_related
 
@@ -81,7 +81,7 @@ def history_of(session: Session, tasting: Tasting) -> History | None:
 def relink_cleanup(session: Session, tasting: Tasting, old_wine_id: str | None) -> None:
     """기록이 다른 와인으로 옮겨진 뒤 정리한다.
     - 새 와인에 대표 사진이 없으면 이 기록의 라벨 사진을 쓴다.
-    - 옛 와인이 라벨 인식이 만든 것이고 남은 기록이 없으면 지운다 (직접 입력한 와인은 남김)."""
+    - 옛 와인이 라벨 인식이 만든 것이고 남은 기록·셀러 항목이 없으면 지운다 (직접 입력한 와인은 남김)."""
     session.flush()
     new_wine = session.get(Wine, tasting.wine_id) if tasting.wine_id else None
     if new_wine is not None and new_wine.cover_photo_id is None:
@@ -90,11 +90,19 @@ def relink_cleanup(session: Session, tasting: Tasting, old_wine_id: str | None) 
         ).first()
         if label is not None:
             new_wine.cover_photo_id = label.id
-    if not old_wine_id or old_wine_id == tasting.wine_id:
+    if old_wine_id and old_wine_id != tasting.wine_id:
+        cleanup_label_wine(session, old_wine_id)
+
+
+def cleanup_label_wine(session: Session, wine_id: str | None) -> None:
+    """라벨 인식이 만든 와인에 기록도 셀러 항목도 남지 않았으면 지운다 (직접 입력한 와인은 남김)."""
+    if not wine_id:
         return
-    old = session.get(Wine, old_wine_id)
-    if old is None or old.source != "label":
+    session.flush()
+    wine = session.get(Wine, wine_id)
+    if wine is None or wine.source != "label":
         return
-    remaining = session.exec(select(func.count()).select_from(Tasting).where(Tasting.wine_id == old_wine_id)).one()
-    if remaining == 0:
-        session.delete(old)
+    tastings = session.exec(select(func.count()).select_from(Tasting).where(Tasting.wine_id == wine_id)).one()
+    cellar = session.exec(select(func.count()).select_from(CellarItem).where(CellarItem.wine_id == wine_id)).one()
+    if tastings == 0 and cellar == 0:
+        session.delete(wine)

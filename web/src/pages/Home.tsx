@@ -32,7 +32,7 @@ export default function Home() {
   const done = useMemo(() => tastings?.filter((t) => t.status === "complete") ?? [], [tastings]);
   const thumbs = useMemo(() => {
     const map = new Map<string, { id: string; blob: Blob }>();
-    for (const p of localPhotos ?? []) if (!map.has(p.tastingId)) map.set(p.tastingId, p);
+    for (const p of localPhotos ?? []) if (p.tastingId && !map.has(p.tastingId)) map.set(p.tastingId, p);
     return map;
   }, [localPhotos]);
 
@@ -232,6 +232,10 @@ export default function Home() {
               }}
             >
               📷 라벨 찍어서 기록하기
+            </button>
+            <button type="button" className="secondary sheet-option" onClick={() => navigate("/cellar")}>
+              🍾 셀러에서 고르기
+              <small>사 둔 와인을 골라 '마시기'로 기록 시작</small>
             </button>
             <button type="button" className="secondary sheet-option" onClick={() => navigate("/lookup")}>
               🔍 매장에서 찾아보기

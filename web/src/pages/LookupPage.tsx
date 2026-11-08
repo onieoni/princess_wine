@@ -16,7 +16,7 @@ import {
   type WineListItem,
 } from "../api";
 import StarRating from "../components/StarRating";
-import { createTasting, ensureWineCached } from "../lib/actions";
+import { createCellarItem, createTasting, ensureWineCached } from "../lib/actions";
 import { useObjectUrl } from "../lib/hooks";
 import { shrinkImage } from "../lib/image";
 import { searchWines, useWineIndex } from "../lib/wineIndex";
@@ -66,6 +66,14 @@ export default function LookupPage() {
     navigate(`/t/${id}`);
   }
 
+  /** 셀러에 넣기: 찍은 사진을 병 사진으로 쓰고, 마셔 본 와인이면 바로 연결한다 (아니면 라벨 인식이 채움). */
+  async function toCellar(match?: LookupMatch) {
+    const id = newId();
+    if (match) await ensureWineCached(match);
+    await createCellarItem(id, match ? { wine_id: match.id } : {}, photo?.blob ?? null);
+    navigate(`/c/${id}`);
+  }
+
   const retake = () => fileRef.current?.click();
 
   return (
@@ -102,6 +110,12 @@ export default function LookupPage() {
       {phase === "error" && error && <p className="error">{error}</p>}
 
       {phase === "done" && result && <LookupResultView result={result} onRecord={(m) => void record(m)} />}
+
+      {phase === "done" && result?.label && (
+        <button type="button" className="secondary" onClick={() => void toCellar(result.exact ?? undefined)}>
+          🍾 이 병을 셀러에 넣기
+        </button>
+      )}
 
       {phase !== "idle" && phase !== "reading" && (
         <button type="button" className="secondary" onClick={retake}>
@@ -201,6 +215,7 @@ function MatchCard({
         {match.avg_rating !== null && <StarRating value={Math.round(match.avg_rating * 2) / 2} size="sm" />}
         <span>{wineStatsText(match)}</span>
       </div>
+      {(match.cellar_quantity ?? 0) > 0 && <p className="muted small-text">🍾 셀러에 {match.cellar_quantity}병 있어요</p>}
       {shown.length > 0 && (
         <ul className="match-tastings">
           {shown.map((t) => (

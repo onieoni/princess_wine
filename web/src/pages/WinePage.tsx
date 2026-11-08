@@ -113,6 +113,11 @@ export default function WinePage() {
         ) : (
           <WineFacts brief={toBrief(wine)} wine={wine} />
         )}
+        {(wine.cellar_quantity ?? 0) > 0 && (
+          <Link to="/cellar" className="more-link">
+            🍾 셀러에 {wine.cellar_quantity}병 있어요 ›
+          </Link>
+        )}
       </section>
 
       <section className="card">

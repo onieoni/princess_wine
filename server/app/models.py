@@ -1,6 +1,6 @@
 """DB 테이블 정의. 바꾸면 Alembic 마이그레이션을 새로 만든다 (server/migrations)."""
 
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import JSON, CheckConstraint, Column, Index
 from sqlmodel import Field, SQLModel
@@ -28,6 +28,8 @@ AI_CALL_KINDS = (*JOB_KINDS, "lookup", "import")
 JOB_STATUSES = ("queued", "running", "done", "failed")
 # label: 라벨 인식이 자동으로 만든 와인, manual: 사용자가 직접 입력한 와인
 WINE_SOURCES = ("label", "manual")
+# 셀러에 넣은 방법: 직접 입력, 병 사진, 주문내역 가져오기(M12)
+CELLAR_SOURCES = ("manual", "photo", "import")
 TASTE_LEVEL_FIELDS = ("sweetness", "acidity", "tannin", "body", "finish")
 
 
@@ -62,6 +64,29 @@ class Wine(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=utc_now)
 
 
+class CellarItem(SQLModel, table=True):
+    """셀러(가지고 있는 와인). ID는 폰이 만든 UUID. 다 마시면 수량 0으로 '지난 와인'이 된다."""
+
+    __tablename__ = "cellar_item"  # type: ignore[assignment]
+    __table_args__ = (
+        CheckConstraint(_in("source", CELLAR_SOURCES), name="source"),
+        CheckConstraint("quantity >= 0", name="quantity"),
+        CheckConstraint("price_krw IS NULL OR price_krw >= 0", name="price_krw"),
+    )
+
+    id: str = Field(primary_key=True, max_length=36)
+    wine_id: str | None = Field(default=None, foreign_key="wine.id", index=True)  # 병 사진이면 라벨 인식 뒤에 채워짐
+    quantity: int = 1
+    price_krw: int | None = None  # 병당 가격(원)
+    shop: str | None = None
+    purchased_on: date | None = None
+    memo: str | None = None
+    source: str = "manual"
+    import_key: str | None = Field(default=None, index=True)  # 같은 주문내역을 두 번 가져오지 않게 (M12)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+
 class Tasting(SQLModel, table=True):
     __tablename__ = "tasting"  # type: ignore[assignment]
     __table_args__ = (
@@ -77,6 +102,7 @@ class Tasting(SQLModel, table=True):
 
     id: str = Field(primary_key=True, max_length=36)  # 폰이 만든 UUID
     wine_id: str | None = Field(default=None, foreign_key="wine.id", index=True)
+    cellar_item_id: str | None = Field(default=None, foreign_key="cellar_item.id", index=True)  # 셀러에서 '마시기'로 시작한 기록
     status: str = "draft"
     tasted_at: datetime = Field(default_factory=utc_now, index=True)
     rating: float | None = None
@@ -100,10 +126,15 @@ class Tasting(SQLModel, table=True):
 
 class Photo(SQLModel, table=True):
     __tablename__ = "photo"  # type: ignore[assignment]
-    __table_args__ = (CheckConstraint(_in("kind", PHOTO_KINDS), name="kind"),)
+    __table_args__ = (
+        CheckConstraint(_in("kind", PHOTO_KINDS), name="kind"),
+        # 기록의 사진이거나 셀러 항목의 병 사진이거나, 둘 중 하나
+        CheckConstraint("(tasting_id IS NULL) <> (cellar_item_id IS NULL)", name="owner"),
+    )
 
     id: str = Field(primary_key=True, max_length=36)
-    tasting_id: str = Field(foreign_key="tasting.id", index=True)
+    tasting_id: str | None = Field(default=None, foreign_key="tasting.id", index=True)
+    cellar_item_id: str | None = Field(default=None, foreign_key="cellar_item.id", index=True)
     kind: str = "label"
     path: str  # media 폴더 기준 상대 경로
     thumb_path: str

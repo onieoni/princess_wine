@@ -3,11 +3,12 @@ import { NavLink, Outlet } from "react-router";
 const TABS = [
   { to: "/", icon: "🍷", label: "기록", end: true },
   { to: "/search", icon: "🔎", label: "검색" },
+  { to: "/cellar", icon: "🍾", label: "셀러" },
   { to: "/lookup", icon: "📷", label: "매장" },
   { to: "/status", icon: "⚙︎", label: "상태" },
 ];
 
-/** 아래쪽 탭 막대가 있는 화면 (기록 · 검색 · 매장에서 찾아보기 · 상태). 셀러는 M11에서 더한다. */
+/** 아래쪽 탭 막대가 있는 화면 (기록 · 검색 · 셀러 · 매장에서 찾아보기 · 상태). */
 export default function TabLayout() {
   return (
     <div className="with-tabs">

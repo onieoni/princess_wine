@@ -1,5 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import TabLayout from "./components/TabBar";
+import CellarItemPage from "./pages/CellarItemPage";
+import CellarPage from "./pages/CellarPage";
 import Home from "./pages/Home";
 import LookupPage from "./pages/LookupPage";
 import SearchPage from "./pages/SearchPage";
@@ -15,12 +17,14 @@ export default function App() {
         <Route element={<TabLayout />}>
           <Route path="/" element={<Home />} />
           <Route path="/search" element={<SearchPage />} />
+          <Route path="/cellar" element={<CellarPage />} />
           <Route path="/lookup" element={<LookupPage />} />
           <Route path="/status" element={<StatusPage />} />
         </Route>
         {/* 기록·와인 화면은 '‹ 목록/뒤로'로 돌아간다 */}
         <Route path="/t/:id" element={<TastingPage />} />
         <Route path="/w/:id" element={<WinePage />} />
+        <Route path="/c/:id" element={<CellarItemPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

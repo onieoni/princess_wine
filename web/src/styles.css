@@ -1407,3 +1407,39 @@ button.small {
   font-weight: 600;
   text-decoration: none;
 }
+
+/* 셀러 (M11) */
+.qty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.stepper button {
+  min-height: auto;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 1.3rem;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+
+.stepper strong {
+  min-width: 3.5em;
+  text-align: center;
+  font-size: 1.1rem;
+}
+
+.history-main .text-button {
+  padding: 0;
+  font-size: inherit;
+  text-decoration: underline;
+}

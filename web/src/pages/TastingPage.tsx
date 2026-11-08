@@ -36,6 +36,7 @@ import {
   ensureWineCached,
   requestRetry,
   requestStructure,
+  restoreCellarBottle,
 } from "../lib/actions";
 import { db, type OutboxEntry } from "../lib/db";
 import { useObjectUrl, useSyncState } from "../lib/hooks";
@@ -78,8 +79,12 @@ export default function TastingPage() {
 
   async function remove() {
     if (!window.confirm("이 기록을 지울까요? 사진도 함께 지워지고 되돌릴 수 없어요.")) return;
+    // 셀러에서 '마시기'로 시작한 기록이면 셀러 수량을 되돌릴지 묻는다
+    const cellarId = data?.cellar_item_id ?? null;
+    const restore = cellarId !== null && window.confirm("셀러에서 마시기로 시작한 기록이에요. 셀러 수량도 1병 되돌릴까요?");
     try {
       await deleteTasting(id);
+      if (restore && cellarId) await restoreCellarBottle(cellarId);
       navigate("/");
     } catch (err) {
       setError(errorMessage(err));

@@ -15,7 +15,19 @@ from typing import TypeVar
 from sqlmodel import Session, col, select
 
 from ..config import Settings
-from ..models import PRICE_BANDS, REPURCHASE_VALUES, TASTE_LEVEL_FIELDS, WINE_TYPES, AiCall, Job, Photo, Tasting, VoiceMemo, Wine
+from ..models import (
+    PRICE_BANDS,
+    REPURCHASE_VALUES,
+    TASTE_LEVEL_FIELDS,
+    WINE_TYPES,
+    AiCall,
+    CellarItem,
+    Job,
+    Photo,
+    Tasting,
+    VoiceMemo,
+    Wine,
+)
 from ..timeutil import utc_now
 from .ai import CallInfo, LabelInfo, LabelReader, Providers, Structurer, TasteProfile, Transcriber
 from .jobs import Handler, enqueue
@@ -76,13 +88,18 @@ def valid_rating(value: object) -> float | None:
 
 # --- 라벨 인식 ---
 def apply_label_result(session: Session, photo: Photo, info: LabelInfo) -> Wine | None:
-    tasting = session.get(Tasting, photo.tasting_id)
-    if tasting is None or not (info.name and info.name.strip()):
+    """라벨에서 읽은 와인을 사진의 주인(기록 또는 셀러 항목)에 연결한다."""
+    owner: Tasting | CellarItem | None = (
+        session.get(Tasting, photo.tasting_id) if photo.tasting_id
+        else session.get(CellarItem, photo.cellar_item_id) if photo.cellar_item_id
+        else None
+    )
+    if owner is None or not (info.name and info.name.strip()):
         return None  # 인식 실패: 사용자가 직접 입력하도록 둔다
 
     now = utc_now()
     key = match_key(info.producer, info.name, info.vintage)
-    wine = session.get(Wine, tasting.wine_id) if tasting.wine_id else None
+    wine = session.get(Wine, owner.wine_id) if owner.wine_id else None
     if wine is None and key:
         wine = session.exec(select(Wine).where(Wine.match_key == key)).first()
 
@@ -101,7 +118,7 @@ def apply_label_result(session: Session, photo: Photo, info: LabelInfo) -> Wine 
             match_key=key,
         )
         session.add(wine)
-        session.flush()  # 기록이 이 와인을 가리키기 전에 와인을 먼저 저장 (외래 키)
+        session.flush()  # 기록·셀러 항목이 이 와인을 가리키기 전에 와인을 먼저 저장 (외래 키)
     else:
         for name in ("name", "producer", "vintage", "country", "region", "abv"):
             if getattr(wine, name) in (None, "") and getattr(info, name) not in (None, ""):
@@ -115,9 +132,9 @@ def apply_label_result(session: Session, photo: Photo, info: LabelInfo) -> Wine 
     if wine.cover_photo_id is None:
         wine.cover_photo_id = photo.id
     wine.updated_at = now
-    if tasting.wine_id is None:
-        tasting.wine_id = wine.id
-        tasting.updated_at = now
+    if owner.wine_id is None:
+        owner.wine_id = wine.id
+        owner.updated_at = now
     return wine
 
 

@@ -1,6 +1,6 @@
 """API 요청·응답 형식."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, PlainSerializer, field_validator
@@ -13,6 +13,7 @@ WineType = Literal["red", "white", "rose", "sparkling", "dessert", "fortified"]
 Repurchase = Literal["yes", "maybe", "no"]
 PriceBand = Literal["under_10k", "10k_30k", "30k_50k", "50k_100k", "over_100k"]
 TastingStatus = Literal["draft", "complete"]
+CellarSource = Literal["manual", "photo", "import"]
 
 
 def _check_rating(value: float | None) -> float | None:
@@ -37,6 +38,7 @@ class TastingIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     wine_id: str | None = None
+    cellar_item_id: str | None = None  # 셀러에서 '마시기'로 시작한 기록
     status: TastingStatus | None = None
     tasted_at: AwareDatetime | None = None
     rating: float | None = None
@@ -93,7 +95,8 @@ class WineBrief(BaseModel):
 
 class PhotoOut(BaseModel):
     id: str
-    tasting_id: str
+    tasting_id: str | None
+    cellar_item_id: str | None
     kind: str
     url: str
     thumb_url: str
@@ -169,6 +172,7 @@ class LookupTasting(BaseModel):
 
 class LookupMatch(WineListItem):
     tastings: list[LookupTasting]
+    cellar_quantity: int  # 셀러에 남은 병 수
 
 
 class LabelRead(BaseModel):
@@ -218,6 +222,7 @@ class TastingDetail(TastingSummary):
     voice_memos: list[VoiceOut]
     jobs: list[JobOut]
     wine_history: WineHistory | None  # 와인이 정해졌을 때만
+    cellar_item_id: str | None
     created_at: UTCDateTime
     updated_at: UTCDateTime
 
@@ -270,6 +275,49 @@ class WineOut(BaseModel):
     abv: float | None
     cover_thumb_url: str | None
     cover_url: str | None  # 대표 라벨 사진 원본 (와인 상세 화면 위쪽)
+    cellar_quantity: int  # 셀러에 남은 병 수
     tastings: list[WineTasting]
     created_at: UTCDateTime
     updated_at: UTCDateTime
+
+
+# --- 셀러 (M11) ---
+class CellarIn(BaseModel):
+    """PUT /api/cellar/{id}: 보낸 항목만 바꾼다 (없으면 새로 만든다)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    wine_id: str | None = None
+    quantity: Annotated[int, Field(ge=0, le=999)] | None = None
+    price_krw: Annotated[int, Field(ge=0, le=100_000_000)] | None = None
+    shop: Annotated[str, Field(max_length=100)] | None = None
+    purchased_on: date | None = None
+    memo: Annotated[str, Field(max_length=500)] | None = None
+    source: CellarSource | None = None
+
+    @field_validator("shop", "memo")
+    @classmethod
+    def _strip_texts(cls, value: str | None) -> str | None:
+        return _clean_text(value)
+
+
+class CellarItemOut(BaseModel):
+    id: str
+    wine: WineBrief | None
+    quantity: int
+    price_krw: int | None
+    shop: str | None
+    purchased_on: date | None
+    memo: str | None
+    source: str
+    thumb_url: str | None  # 이 항목의 병 사진, 없으면 와인 대표 사진
+    pending_jobs: int  # 라벨 인식 중
+    created_at: UTCDateTime
+    updated_at: UTCDateTime
+
+
+class CellarDetail(CellarItemOut):
+    photos: list[PhotoOut]
+    jobs: list[JobOut]
+    wine_stats: WineListItem | None  # 이 와인의 내 기록 수·평균·지난번
+    drunk: list[TastingSummary]  # 이 셀러 항목에서 '마시기'로 남긴 기록

@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from sqlalchemy import and_, or_
 from sqlmodel import Session, col, select
 
-from ..models import Job, Photo, Tasting, VoiceMemo, Wine
+from ..models import CellarItem, Job, Photo, Tasting, VoiceMemo, Wine
 from ..schemas import TastingDetail, TastingIn, TastingPage
 from ..services.jobs import enqueue
 from ..services.pipeline import AI_TASTING_FIELDS, clean_tags, structuring_text
@@ -94,6 +94,8 @@ def upsert_tasting(
             raise HTTPException(422, f"{name}은(는) 비울 수 없습니다")
     if "wine_id" in fields and body.wine_id is not None and session.get(Wine, body.wine_id) is None:
         raise HTTPException(404, "없는 와인입니다")
+    if "cellar_item_id" in fields and body.cellar_item_id is not None and session.get(CellarItem, body.cellar_item_id) is None:
+        raise HTTPException(404, "셀러에 없는 항목입니다")
 
     tid = str(tasting_id)
     tasting = session.get(Tasting, tid)

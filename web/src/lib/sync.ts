@@ -3,10 +3,12 @@
 // 서버가 거절한 것은 따로 표시해서 상태 화면에서 다시 보내거나 버릴 수 있게 한다.
 import {
   ApiError,
+  deleteCellarItem,
   deleteTasting,
   errorMessage,
   isTransientError,
   patchWine,
+  putCellarItem,
   putTasting,
   putWine,
   restructure,
@@ -16,7 +18,7 @@ import {
   type TastingDetail,
 } from "../api";
 import { db, getMeta, setMeta, type OutboxEntry, type OutboxOp } from "./db";
-import { mergeServerDetail, refreshTasting, remapWine, saveWine } from "./merge";
+import { mergeCellarDetail, mergeServerDetail, refreshCellarItem, refreshTasting, remapWine, saveWine } from "./merge";
 
 // --- 화면에 보여 줄 상태 ---
 export type SyncState = {
@@ -64,22 +66,22 @@ export function backoffMs(tries: number): number {
 }
 
 /** 대기열에 넣는다. 맨 끝이 같은 기록의 수정이면 하나로 합친다 (별점·막대를 여러 번 눌러도 한 번만 보냄). */
-export async function enqueue(op: OutboxOp, tastingId: string | null): Promise<void> {
+export async function enqueue(op: OutboxOp, tastingId: string | null, cellarItemId: string | null = null): Promise<void> {
   await db.transaction("rw", db.outbox, async () => {
-    if (op.op === "tasting") {
+    if (op.op === "tasting" || op.op === "cellar-put") {
       const tail = await db.outbox.orderBy("seq").last();
-      if (tail && tail.op === "tasting" && tail.id === op.id && !tail.failed && tail.seq !== inflight) {
-        const patch = { ...tail.patch, ...op.patch };
+      if (tail && tail.op === op.op && tail.id === op.id && !tail.failed && tail.seq !== inflight) {
+        const merged = { ...tail.patch, ...op.patch };
         await db.outbox
           .where("seq")
           .equals(tail.seq!)
           .modify((e) => {
-            if (e.op === "tasting") e.patch = patch;
+            if (e.op === "tasting" || e.op === "cellar-put") e.patch = merged;
           });
         return;
       }
     }
-    await db.outbox.add({ ...op, tastingId, createdAt: Date.now(), tries: 0, nextAt: 0, failed: null });
+    await db.outbox.add({ ...op, tastingId, cellarItemId, createdAt: Date.now(), tries: 0, nextAt: 0, failed: null });
   });
 }
 
@@ -98,7 +100,7 @@ async function takeNext(): Promise<OutboxEntry | number | null> {
 
 /** 보낸 항목을 지우고, 서버 응답을 같은 트랜잭션에서 폰에 반영한다. */
 async function finish(entry: OutboxEntry, after?: () => Promise<void>) {
-  await db.transaction("rw", [db.outbox, db.tastings, db.wines, db.photos], async () => {
+  await db.transaction("rw", [db.outbox, db.tastings, db.wines, db.photos, db.cellar], async () => {
     await db.outbox.delete(entry.seq!);
     inflight = null;
     await after?.();
@@ -116,12 +118,27 @@ async function send(entry: OutboxEntry): Promise<void> {
     }
     case "photo": {
       const photo = await db.photos.get(entry.id);
-      if (photo) await uploadPhoto(photo.id, photo.tastingId, photo.blob, photo.kind);
+      if (photo) await uploadPhoto(photo.id, { tastingId: photo.tastingId, cellarItemId: photo.cellarItemId }, photo.blob, photo.kind);
       // 서버에 올라간 것을 확인한 뒤에만 폰에서 지운다
       await finish(entry, async () => {
         await db.photos.delete(entry.id);
       });
-      if (photo) await refreshTasting(photo.tastingId).catch(() => undefined);
+      if (photo?.tastingId) await refreshTasting(photo.tastingId).catch(() => undefined);
+      if (photo?.cellarItemId) await refreshCellarItem(photo.cellarItemId).catch(() => undefined);
+      return;
+    }
+    case "cellar-put": {
+      const detail = await putCellarItem(entry.id, entry.patch);
+      await finish(entry, () => mergeCellarDetail(detail));
+      return;
+    }
+    case "cellar-delete": {
+      try {
+        await deleteCellarItem(entry.id);
+      } catch (err) {
+        if (!notFound(err)) throw err; // 이미 없으면 지운 것과 같다
+      }
+      await finish(entry);
       return;
     }
     case "wine-put": {
@@ -202,6 +219,7 @@ async function drain(): Promise<void> {
       await db.outbox.update(next.seq!, { failed: errorMessage(err) });
       // 거절된 수정이 빠진 상태로 다시 맞춘다
       if (next.tastingId) await refreshTasting(next.tastingId).catch(() => undefined);
+      if (next.cellarItemId) await refreshCellarItem(next.cellarItemId).catch(() => undefined);
     }
   }
 }
@@ -266,6 +284,7 @@ export async function discardFailed(seq: number): Promise<void> {
     if (entry.op === "photo") await db.photos.delete(entry.id);
   });
   if (entry.tastingId) await refreshTasting(entry.tastingId).catch(() => undefined);
+  if (entry.cellarItemId) await refreshCellarItem(entry.cellarItemId).catch(() => undefined);
 }
 
 // --- 시작 ---

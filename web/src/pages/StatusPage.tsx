@@ -14,6 +14,8 @@ const OP_LABELS: Record<OutboxEntry["op"], string> = {
   delete: "기록 삭제",
   structure: "다시 정리",
   retry: "다시 시도",
+  "cellar-put": "셀러 저장",
+  "cellar-delete": "셀러 삭제",
 };
 
 function formatDateTime(ms: number): string {

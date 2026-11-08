@@ -149,9 +149,10 @@ photos
 voice_memos
   id (UUID), tasting_id, audio_path, duration_sec, transcript, created_at
 
-cellar_items (셀러)
-  id, wine_id, quantity, price, shop, purchased_at,
-  source (import|manual), created_at
+cellar_items (셀러) — M11 구현: cellar_item (마이그레이션 0006)
+  id (폰이 만든 UUID), wine_id, quantity (0이면 다 마심), price_krw (병당), shop, purchased_on,
+  memo, source (manual|photo|import), import_key, created_at, updated_at
+  + photo.cellar_item_id (병 사진), tasting.cellar_item_id (마시기로 시작한 기록)
 
 insights (취향 분석 결과)
   id, generated_at, content (JSON), based_on_count

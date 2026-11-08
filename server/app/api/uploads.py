@@ -16,6 +16,7 @@ from ..services.storage import photo_rel_paths, voice_rel_path
 from ..timeutil import utc_now
 from .deps import SessionDep, SettingsDep, wake_worker
 from .serialize import photo_out, voice_out
+from .cellar import ensure_cellar_item
 from .tastings import ensure_tasting
 
 router = APIRouter(prefix="/api", tags=["uploads"])
@@ -42,20 +43,29 @@ def upload_photo(
     response: Response,
     session: SessionDep,
     settings: SettingsDep,
-    tasting_id: Annotated[UUID, Form()],
     file: Annotated[UploadFile, File()],
+    tasting_id: Annotated[UUID | None, Form()] = None,
+    cellar_item_id: Annotated[UUID | None, Form()] = None,
     kind: Annotated[Literal["label", "bottle", "other"], Form()] = "label",
 ) -> PhotoOut:
-    pid, tid = str(photo_id), str(tasting_id)
+    """기록의 사진(tasting_id) 또는 셀러에 넣을 병 사진(cellar_item_id). 둘 중 하나만."""
+    if (tasting_id is None) == (cellar_item_id is None):
+        raise HTTPException(422, "tasting_id와 cellar_item_id 중 하나만 보내 주세요")
+    pid = str(photo_id)
+    tid = str(tasting_id) if tasting_id else None
+    cid = str(cellar_item_id) if cellar_item_id else None
     existing = session.get(Photo, pid)
     if existing:
-        if existing.tasting_id != tid:
+        if (existing.tasting_id, existing.cellar_item_id) != (tid, cid):
             raise HTTPException(409, "다른 기록에 이미 쓰인 사진 ID입니다")
         response.status_code = 200
         return photo_out(existing)
 
     _check_size(_upload_size(file), settings.max_upload_bytes, settings.max_upload_mb)
-    ensure_tasting(session, tid)
+    if tid:
+        ensure_tasting(session, tid)
+    if cid:
+        ensure_cellar_item(session, cid)
 
     main_rel, thumb_rel = photo_rel_paths(pid, utc_now())
     try:
@@ -64,7 +74,7 @@ def upload_photo(
         raise HTTPException(415, "이미지 파일이 아닙니다") from exc
 
     photo = Photo(
-        id=pid, tasting_id=tid, kind=kind, path=main_rel, thumb_path=thumb_rel,
+        id=pid, tasting_id=tid, cellar_item_id=cid, kind=kind, path=main_rel, thumb_path=thumb_rel,
         width=processed.width, height=processed.height, bytes=processed.bytes,
     )
     session.add(photo)

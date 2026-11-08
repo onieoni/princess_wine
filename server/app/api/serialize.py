@@ -3,8 +3,10 @@
 from sqlalchemy import func
 from sqlmodel import Session, col, select
 
-from ..models import Job, Photo, Tasting, VoiceMemo, Wine
+from ..models import CellarItem, Job, Photo, Tasting, VoiceMemo, Wine
 from ..schemas import (
+    CellarDetail,
+    CellarItemOut,
     JobOut,
     LastTasting,
     LookupMatch,
@@ -26,7 +28,7 @@ from ..services.wines import history_of, stats_of
 
 def photo_out(photo: Photo) -> PhotoOut:
     return PhotoOut(
-        id=photo.id, tasting_id=photo.tasting_id, kind=photo.kind,
+        id=photo.id, tasting_id=photo.tasting_id, cellar_item_id=photo.cellar_item_id, kind=photo.kind,
         url=media_url(photo.path) or "", thumb_url=media_url(photo.thumb_path) or "",
         width=photo.width, height=photo.height, bytes=photo.bytes, created_at=photo.created_at,
     )
@@ -103,6 +105,7 @@ def tasting_detail(session: Session, tasting: Tasting) -> TastingDetail:
         user_edited=list(tasting.user_edited or []),
         photos=[photo_out(p) for p in _tasting_photos(session, tasting.id)],
         voice_memos=[voice_out(v) for v in _tasting_voices(session, tasting.id)],
+        cellar_item_id=tasting.cellar_item_id,
         jobs=[JobOut(id=j.id or 0, kind=j.kind, target_id=j.target_id, status=j.status,
                      attempts=j.attempts, last_error=j.last_error) for j in jobs],
         wine_history=wine_history_out(session, tasting),
@@ -134,6 +137,7 @@ def lookup_match(session: Session, wine: Wine, tastings: list[Tasting]) -> Looku
                           price_band=t.price_band, repurchase=t.repurchase)
             for t in tastings
         ],
+        cellar_quantity=cellar_quantity(session, wine.id),
     )
 
 
@@ -162,6 +166,7 @@ def wine_out(session: Session, wine: Wine) -> WineOut:
         region=wine.region, grapes=list(wine.grapes or []), type=wine.type, abv=wine.abv,
         cover_thumb_url=media_url(cover.thumb_path) if cover else None,
         cover_url=media_url(cover.path) if cover else None,
+        cellar_quantity=cellar_quantity(session, wine.id),
         tastings=[wine_tasting(session, t) for t in tastings],
         created_at=wine.created_at, updated_at=wine.updated_at,
     )
@@ -172,4 +177,58 @@ def wine_tasting(session: Session, tasting: Tasting) -> WineTasting:
         **tasting_summary(session, tasting).model_dump(),
         sweetness=tasting.sweetness, acidity=tasting.acidity, tannin=tasting.tannin, body=tasting.body,
         finish=tasting.finish, aromas=list(tasting.aromas or []), food_pairing=tasting.food_pairing,
+    )
+
+
+# --- 셀러 (M11) ---
+def cellar_quantity(session: Session, wine_id: str) -> int:
+    """셀러에 남은 이 와인의 병 수."""
+    total = session.exec(select(func.sum(CellarItem.quantity)).where(CellarItem.wine_id == wine_id)).one()
+    return int(total or 0)
+
+
+def _cellar_photos(session: Session, item_id: str) -> list[Photo]:
+    return list(session.exec(
+        select(Photo).where(Photo.cellar_item_id == item_id).order_by(col(Photo.created_at), col(Photo.id))
+    ).all())
+
+
+def cellar_item_out(session: Session, item: CellarItem) -> CellarItemOut:
+    wine = session.get(Wine, item.wine_id) if item.wine_id else None
+    photos = _cellar_photos(session, item.id)
+    thumb = media_url(photos[0].thumb_path) if photos else None
+    if thumb is None and wine is not None and wine.cover_photo_id:
+        cover = session.get(Photo, wine.cover_photo_id)
+        thumb = media_url(cover.thumb_path) if cover else None
+    pending = session.exec(
+        select(func.count()).select_from(Job).where(
+            col(Job.target_id).in_([p.id for p in photos] or [""]), col(Job.status).in_(ACTIVE_STATUSES)
+        )
+    ).one()
+    return CellarItemOut(
+        id=item.id, wine=wine_brief(wine), quantity=item.quantity, price_krw=item.price_krw, shop=item.shop,
+        purchased_on=item.purchased_on, memo=item.memo, source=item.source, thumb_url=thumb, pending_jobs=pending,
+        created_at=item.created_at, updated_at=item.updated_at,
+    )
+
+
+def cellar_detail(session: Session, item: CellarItem) -> CellarDetail:
+    photos = _cellar_photos(session, item.id)
+    jobs = session.exec(
+        select(Job).where(col(Job.target_id).in_([p.id for p in photos] or [""])).order_by(col(Job.id))
+    ).all()
+    wine = session.get(Wine, item.wine_id) if item.wine_id else None
+    wine_tastings = list(session.exec(
+        select(Tasting).where(Tasting.wine_id == wine.id).order_by(col(Tasting.tasted_at).desc())
+    ).all()) if wine else []
+    drunk = session.exec(
+        select(Tasting).where(Tasting.cellar_item_id == item.id).order_by(col(Tasting.tasted_at).desc())
+    ).all()
+    return CellarDetail(
+        **cellar_item_out(session, item).model_dump(),
+        photos=[photo_out(p) for p in photos],
+        jobs=[JobOut(id=j.id or 0, kind=j.kind, target_id=j.target_id, status=j.status,
+                     attempts=j.attempts, last_error=j.last_error) for j in jobs],
+        wine_stats=wine_list_item(session, wine, wine_tastings) if wine else None,
+        drunk=[tasting_summary(session, t) for t in drunk],
     )

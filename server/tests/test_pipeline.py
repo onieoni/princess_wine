@@ -231,3 +231,64 @@ def test_ai_usage_estimates_cost_when_prices_set(settings):
     assert label["avg_seconds"] == 2.0
     assert next(i for i in usage["items"] if i["kind"] == "transcribe")["est_usd"] is None
     assert usage["total_est_usd"] == 3.0
+
+
+# --- 직접 쓴 맛 메모 ---
+class CapturingStructurer:
+    """정리에 넘어온 글을 기록하는 가짜 정리기."""
+
+    provider_name = "fake"
+    model_name = "capture"
+
+    def __init__(self):
+        self.texts = []
+
+    def structure(self, transcript, wine):
+        from app.services.ai import CallInfo, TasteProfile
+
+        self.texts.append(transcript)
+        return TasteProfile(acidity=3, aromas=["메모"], summary="메모로 정리"), CallInfo("fake", "capture")
+
+
+def test_note_triggers_structuring(client, runner):
+    tid = new_id()
+    res = client.put(f"/api/tastings/{tid}", json={"note": "  체리 향, 산도 높음. 4점 반  "})
+    body = res.json()
+    assert body["note"] == "체리 향, 산도 높음. 4점 반"
+    assert [(j["kind"], j["status"]) for j in body["jobs"]] == [("structure", "queued")]
+    assert body["user_edited"] == []  # 메모는 AI가 덮어쓰는 항목이 아님
+    run_all(runner)
+    detail = client.get(f"/api/tastings/{tid}").json()
+    assert detail["acidity"] == 4 and detail["rating"] == 4.5  # 가짜 정리기 결과
+    assert detail["pending_jobs"] == 0
+
+
+def test_same_or_empty_note_does_not_requeue(client, runner):
+    tid = new_id()
+    client.put(f"/api/tastings/{tid}", json={"note": "체리 향"})
+    run_all(runner)
+    again = client.put(f"/api/tastings/{tid}", json={"note": "체리 향", "rating": 3}).json()
+    assert [j["kind"] for j in again["jobs"]] == ["structure"]  # 메모가 같으면 다시 정리하지 않음
+    blank = client.put(f"/api/tastings/{new_id()}", json={"note": "   "}).json()
+    assert blank["note"] is None and blank["jobs"] == []
+
+
+def test_changed_note_restructures_with_note_and_transcript(app, client):
+    from app.services.pipeline import handle_structure, handle_transcribe
+    from app.services.ai_fake import FakeTranscriber
+
+    capture = CapturingStructurer()
+    runner = JobRunner(app.state.engine, {
+        "structure": lambda s, j: handle_structure(s, j, structurer=capture),
+        "transcribe": lambda s, j: handle_transcribe(s, j, transcriber=FakeTranscriber(), settings=app.state.settings),
+    })
+    tid = new_id()
+    client.put(f"/api/tastings/{tid}", json={"note": "첫 메모"})
+    put_voice(client, tid)
+    run_all(runner)
+    client.put(f"/api/tastings/{tid}", json={"note": "고친 메모", "acidity": 5})
+    run_all(runner)
+    assert capture.texts[-1] == f"고친 메모\n{FAKE_TRANSCRIPT}"
+    detail = client.get(f"/api/tastings/{tid}").json()
+    assert detail["acidity"] == 5  # 직접 고친 산도는 유지
+    assert detail["aromas"] == ["메모"]

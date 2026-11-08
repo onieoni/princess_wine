@@ -143,7 +143,7 @@ def apply_transcript(session: Session, voice: VoiceMemo, text: str, *, max_attem
     ).all()
     tasting.transcript = "\n".join(m.transcript for m in memos if m.transcript) or None
     tasting.updated_at = utc_now()
-    if tasting.transcript:
+    if structuring_text(tasting):
         enqueue(session, "structure", tasting.id, max_attempts=max_attempts)
 
 
@@ -157,6 +157,12 @@ def handle_transcribe(session: Session, job: Job, *, transcriber: Transcriber, s
 
 
 # --- 맛 평가 정리 ---
+def structuring_text(tasting: Tasting) -> str:
+    """AI 정리에 넘길 글: 직접 쓴 메모 + 녹음 받아쓰기."""
+    parts = (tasting.note, tasting.transcript)
+    return "\n".join(p.strip() for p in parts if p and p.strip())
+
+
 def apply_structure_result(tasting: Tasting, profile: TasteProfile) -> None:
     edited = set(tasting.user_edited or [])
     for name in TASTE_LEVEL_FIELDS:
@@ -188,12 +194,13 @@ def wine_info(wine: Wine | None) -> LabelInfo | None:
 
 def handle_structure(session: Session, job: Job, *, structurer: Structurer) -> None:
     tasting = session.get(Tasting, job.target_id)
-    if tasting is None or not tasting.transcript:
+    text = structuring_text(tasting) if tasting else ""
+    if tasting is None or not text:
         return
     wine = session.get(Wine, tasting.wine_id) if tasting.wine_id else None
-    transcript, info = tasting.transcript, wine_info(wine)
+    info = wine_info(wine)
     profile = traced_call(session, "structure", tasting.id, structurer,
-                          lambda: structurer.structure(transcript, info))
+                          lambda: structurer.structure(text, info))
     apply_structure_result(tasting, profile)
 
 

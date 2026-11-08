@@ -84,7 +84,7 @@ def tasting_detail(session: Session, tasting: Tasting) -> TastingDetail:
         **summary.model_dump(),
         sweetness=tasting.sweetness, acidity=tasting.acidity, tannin=tasting.tannin,
         body=tasting.body, finish=tasting.finish, aromas=list(tasting.aromas or []),
-        food_pairing=tasting.food_pairing, transcript=tasting.transcript,
+        food_pairing=tasting.food_pairing, note=tasting.note, transcript=tasting.transcript,
         user_edited=list(tasting.user_edited or []),
         photos=[photo_out(p) for p in _tasting_photos(session, tasting.id)],
         voice_memos=[voice_out(v) for v in _tasting_voices(session, tasting.id)],

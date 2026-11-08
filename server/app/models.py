@@ -77,6 +77,7 @@ class Tasting(SQLModel, table=True):
     aromas: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     food_pairing: str | None = None
     summary: str | None = None
+    note: str | None = None  # 사용자가 직접 쓴 맛 메모 (AI 정리의 주 입력)
     transcript: str | None = None  # 이 기록의 모든 녹음을 합친 받아쓰기
     # 사용자가 직접 입력한 항목. AI 정리가 이 항목은 덮어쓰지 않는다.
     user_edited: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))

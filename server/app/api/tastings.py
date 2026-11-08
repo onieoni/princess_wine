@@ -4,15 +4,16 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from sqlalchemy import and_, or_
 from sqlmodel import Session, col, select
 
 from ..models import Tasting, Wine
 from ..schemas import TastingDetail, TastingIn, TastingPage
-from ..services.pipeline import AI_TASTING_FIELDS, clean_tags
+from ..services.jobs import enqueue
+from ..services.pipeline import AI_TASTING_FIELDS, clean_tags, structuring_text
 from ..timeutil import to_utc, utc_now
-from .deps import SessionDep
+from .deps import SessionDep, SettingsDep, wake_worker
 from .serialize import tasting_detail, tasting_summary
 
 router = APIRouter(prefix="/api/tastings", tags=["tastings"])
@@ -76,8 +77,16 @@ def get_tasting(tasting_id: UUID, session: SessionDep) -> TastingDetail:
 
 
 @router.put("/{tasting_id}", response_model=TastingDetail)
-def upsert_tasting(tasting_id: UUID, body: TastingIn, session: SessionDep, response: Response) -> TastingDetail:
-    """보낸 항목만 바꾼다. 같은 요청을 여러 번 보내도 결과가 같다 (오프라인 재전송 대비)."""
+def upsert_tasting(
+    tasting_id: UUID,
+    body: TastingIn,
+    request: Request,
+    session: SessionDep,
+    settings: SettingsDep,
+    response: Response,
+) -> TastingDetail:
+    """보낸 항목만 바꾼다. 같은 요청을 여러 번 보내도 결과가 같다 (오프라인 재전송 대비).
+    직접 쓴 맛 메모(note)가 바뀌면 AI 정리 작업을 건다."""
     fields = body.model_fields_set
     for name in NOT_NULLABLE_FIELDS:
         if name in fields and getattr(body, name) is None:
@@ -92,6 +101,7 @@ def upsert_tasting(tasting_id: UUID, body: TastingIn, session: SessionDep, respo
         tasting = Tasting(id=tid)
         session.add(tasting)
 
+    old_note = tasting.note
     edited = list(tasting.user_edited or [])
     for name in sorted(fields):
         value = getattr(body, name)
@@ -108,7 +118,13 @@ def upsert_tasting(tasting_id: UUID, body: TastingIn, session: SessionDep, respo
         raise HTTPException(422, "완료하려면 별점이 필요합니다")
 
     tasting.updated_at = utc_now()
+    note_changed = "note" in fields and tasting.note != old_note
+    if note_changed and structuring_text(tasting):
+        session.flush()
+        enqueue(session, "structure", tid, max_attempts=settings.job_max_attempts)
     session.commit()
     session.refresh(tasting)
+    if note_changed:
+        wake_worker(request)
     response.status_code = 201 if created else 200
     return tasting_detail(session, tasting)

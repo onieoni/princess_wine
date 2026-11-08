@@ -48,13 +48,15 @@ class TastingIn(BaseModel):
     aromas: list[Annotated[str, Field(max_length=30)]] | None = Field(default=None, max_length=12)
     food_pairing: Annotated[str, Field(max_length=200)] | None = None
     summary: Annotated[str, Field(max_length=300)] | None = None
+    # 직접 쓴 맛 메모. 바뀌면 AI가 다시 정리한다.
+    note: Annotated[str, Field(max_length=2000)] | None = None
 
     @field_validator("rating")
     @classmethod
     def _rating_steps(cls, value: float | None) -> float | None:
         return _check_rating(value)
 
-    @field_validator("food_pairing", "summary")
+    @field_validator("food_pairing", "summary", "note")
     @classmethod
     def _strip_texts(cls, value: str | None) -> str | None:
         return _clean_text(value)
@@ -139,6 +141,7 @@ class TastingDetail(TastingSummary):
     finish: int | None
     aromas: list[str]
     food_pairing: str | None
+    note: str | None
     transcript: str | None
     user_edited: list[str]
     photos: list[PhotoOut]

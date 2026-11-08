@@ -85,7 +85,8 @@ curl -fsS "http://127.0.0.1:$PORT/api/health"
 echo
 
 step "HTTPS 연결 (tailscale serve)"
-if "$TS" status >/dev/null 2>&1; then
+# 'tailscale status'는 꺼져 있어도 0을 돌려주므로 실제 상태(Running)를 확인한다
+if "$TS" status --json 2>/dev/null | grep -Eq '"BackendState": *"Running"'; then
   "$TS" serve --bg "$PORT" >/dev/null
   "$TS" serve status
 else

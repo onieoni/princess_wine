@@ -199,32 +199,7 @@ export const getWine = (id: string) => request<Wine>(`/api/wines/${id}`);
 export const putWine = (id: string, patch: WinePatch) => request<Wine>(`/api/wines/${id}`, json("PUT", patch));
 export const patchWine = (id: string, patch: WinePatch) => request<Wine>(`/api/wines/${id}`, json("PATCH", patch));
 
-// --- M1 검증 화면용 (삭제 승인 후 함께 지움) ---
-export type UploadKind = "photo" | "audio";
-export type UploadResult = {
-  kind: UploadKind;
-  received_bytes: number;
-  detected_format: string;
-  client_content_type: string | null;
-  client_filename: string | null;
-  duration_sec: number | null;
-  saved_as: string;
-};
-
-export async function testUpload(kind: UploadKind, blob: Blob, filename: string): Promise<UploadResult> {
-  const form = new FormData();
-  form.append("kind", kind);
-  form.append("file", blob, filename);
-  return request<UploadResult>("/api/test-upload", { method: "POST", body: form });
-}
-
 // --- 공통 ---
-export function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / 1024 / 1024).toFixed(2)} MB`;
-}
-
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }

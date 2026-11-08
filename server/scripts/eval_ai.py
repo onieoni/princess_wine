@@ -1,6 +1,7 @@
 """AI 품질 점검: 라벨 사진과 녹음으로 모델별 결과·토큰·시간을 비교해 보고서를 만든다 (맥미니에서 실행).
 
-기본 입력은 폰의 'M1 검증 화면'으로 보낸 파일(~/wine-diary-data/m1-test)이다.
+기본 입력은 M1 검증 화면(지금은 지움)으로 보냈던 파일(~/wine-diary-data/m1-test)이다.
+다른 사진·녹음으로 점검하려면 --folder로 폴더를 준다.
 
     cd ~/wine-diary/server
     uv run python scripts/eval_ai.py --since "2026-11-08 13:00" --models gpt-5.4-mini,gpt-5.4

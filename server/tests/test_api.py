@@ -1,8 +1,4 @@
-"""상태 확인, M1 검증용 업로드, 웹앱 제공."""
-
-JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 100
-M4A = b"\x00\x00\x00\x20ftypM4A " + b"\x00" * 100
-WEBM = b"\x1a\x45\xdf\xa3" + b"\x00" * 100
+"""상태 확인, 웹앱 제공."""
 
 
 def test_health(client):
@@ -30,38 +26,10 @@ def test_health_without_ai_providers_has_no_handlers(settings):
     assert "sk-" not in str(body)
 
 
-def test_m1_upload_photo_saved_with_detected_format(client, settings):
-    res = client.post("/api/test-upload", data={"kind": "photo"},
-                      files={"file": ("IMG_0001.jpg", JPEG, "image/jpeg")})
-    assert res.status_code == 200
-    body = res.json()
-    assert body["detected_format"] == "jpeg"
-    saved = settings.data_path / "m1-test" / body["saved_as"]
-    assert saved.read_bytes() == JPEG
-
-
-def test_m1_upload_audio_formats(client):
-    for blob, fmt in ((M4A, "m4a"), (WEBM, "webm")):
-        res = client.post("/api/test-upload", data={"kind": "audio"},
-                          files={"file": ("rec", blob, "audio/whatever")})
-        assert res.status_code == 200
-        assert res.json()["detected_format"] == fmt
-
-
-def test_m1_upload_rejections(client, settings):
-    assert client.post("/api/test-upload", data={"kind": "video"},
-                       files={"file": ("a.jpg", JPEG, "image/jpeg")}).status_code == 400
-    assert client.post("/api/test-upload", data={"kind": "photo"},
-                       files={"file": ("a.jpg", b"", "image/jpeg")}).status_code == 400
-    big = JPEG + b"\x00" * (settings.max_upload_bytes + 1)
-    assert client.post("/api/test-upload", data={"kind": "photo"},
-                       files={"file": ("big.jpg", big, "image/jpeg")}).status_code == 413
-    assert list((settings.data_path / "m1-test").iterdir()) == []
-
-
 def test_unknown_api_returns_404(client):
     assert client.get("/api/nope").status_code == 404
     assert client.post("/api/nope").status_code == 404
+    assert client.post("/api/test-upload").status_code == 404  # M1 검증용 업로드는 지움
 
 
 def test_web_not_built_returns_503(client):

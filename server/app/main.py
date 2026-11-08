@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from . import APP_VERSION
-from .api import ai_usage, health, m1_test, media, tastings, uploads, wines
+from .api import ai_usage, health, media, tastings, uploads, wines
 from .config import Settings, get_settings
 from .db import make_engine, migrate
 from .services.ai import build_providers
@@ -51,7 +51,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.providers = providers
     app.state.runner = runner
 
-    for module in (health, tastings, uploads, wines, media, ai_usage, m1_test):
+    for module in (health, tastings, uploads, wines, media, ai_usage):
         app.include_router(module.router)
     register_web(app, settings.web_dist)  # 반드시 마지막
     return app

@@ -10,7 +10,8 @@
 | 문서 | 내용 |
 |---|---|
 | [docs/SPEC.md](docs/SPEC.md) | 요구사항 정의서 (결정 사항, 화면, 데이터 모델, AI 처리) |
-| [docs/MVP_PLAN.md](docs/MVP_PLAN.md) | 1단계 개발 계획 (마일스톤 M0~M7) |
+| [docs/MVP_PLAN.md](docs/MVP_PLAN.md) | 1단계 개발 계획 (마일스톤 M0~M7, 구현 완료) |
+| [docs/PHASE2_PLAN.md](docs/PHASE2_PLAN.md) | 2단계 개발 계획 (M8~M12: 재시음 매칭·매장에서 찾아보기, 검색, 달력·그래프, 셀러, 주문내역) |
 | [docs/SETUP_M0.md](docs/SETUP_M0.md) | M0 준비 가이드 (GitHub, 맥미니, Tailscale, API 키) |
 | [docs/RUNBOOK.md](docs/RUNBOOK.md) | 운영 안내 (배포, 상태 보기, 재시작, 백업, 복원, 새 맥으로 옮기기) |
 

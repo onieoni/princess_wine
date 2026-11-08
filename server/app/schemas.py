@@ -227,6 +227,25 @@ class TastingPage(BaseModel):
     next_cursor: str | None
 
 
+class SearchPage(BaseModel):
+    items: list[TastingSummary]
+    total: int
+    next_offset: int | None
+
+
+class FacetOut(BaseModel):
+    key: str  # 필터로 보낼 값 (종류는 red 등, 국가·품종은 표기를 묶은 기준 글자)
+    label: str
+    count: int  # 이 값을 가진 기록 수
+
+
+class FacetsOut(BaseModel):
+    types: list[FacetOut]
+    countries: list[FacetOut]
+    grapes: list[FacetOut]
+    aliases: list[list[str]]  # [바꿀 표기, 기준 표기] — 폰의 오프라인 검색이 같은 규칙을 쓰도록
+
+
 class WineTasting(TastingSummary):
     """와인 상세 화면의 시음 기록: 요약 + 맛 프로필 (막대·향 태그)."""
 

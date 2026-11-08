@@ -142,6 +142,13 @@ export type TastingDetail = WineTasting & {
 
 export type TastingPage = { items: TastingSummary[]; next_cursor: string | null };
 
+/** 검색 결과 한 쪽 (M9) */
+export type SearchPage = { items: TastingSummary[]; total: number; next_offset: number | null };
+
+/** 필터에 보여 줄 값과 기록 수, 표기 묶음표 */
+export type Facet = { key: string; label: string; count: number };
+export type Facets = { types: Facet[]; countries: Facet[]; grapes: Facet[]; aliases: [string, string][] };
+
 export type Wine = {
   id: string;
   name: string | null;
@@ -285,6 +292,10 @@ export const patchWine = (id: string, patch: WinePatch) => request<Wine>(`/api/w
 
 // --- 재시음 매칭·매장에서 찾아보기 (M8) ---
 export const listWines = () => request<WineListItem[]>("/api/wines");
+
+// --- 검색 (M9) ---
+export const searchTastings = (params: URLSearchParams) => request<SearchPage>(`/api/search?${params}`);
+export const getFacets = () => request<Facets>("/api/facets");
 export const similarWines = (id: string) => request<WineCandidate[]>(`/api/wines/${id}/similar`);
 
 /** 매장에서 찾아보기: 사진으로 라벨을 읽고 내 기록과 맞춰 본다. 서버는 아무것도 저장하지 않는다. */

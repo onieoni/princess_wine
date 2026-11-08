@@ -71,10 +71,7 @@ export default function LookupPage() {
   return (
     <main className="app">
       <header className="top">
-        <Link to="/" className="back">
-          ‹ 목록
-        </Link>
-        <span className="muted">찾아보기</span>
+        <h1>매장에서 찾아보기</h1>
       </header>
 
       {/* 매장에서는 바로 카메라가 열리게 */}

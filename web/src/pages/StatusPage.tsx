@@ -1,6 +1,5 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
 import { errorMessage, getAiUsage, getHealth, type AiUsage, type Health } from "../api";
 import EnvCard from "../EnvCard";
 import { db, type OutboxEntry } from "../lib/db";
@@ -145,10 +144,7 @@ export default function StatusPage() {
   return (
     <main className="app">
       <header className="top">
-        <Link to="/" className="back">
-          ‹ 목록
-        </Link>
-        <span className="muted">상태</span>
+        <h1>상태</h1>
       </header>
 
       <SyncCard />

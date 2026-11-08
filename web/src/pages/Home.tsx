@@ -129,12 +129,6 @@ export default function Home() {
         <h1>🍷 와인일기</h1>
         <span className="top-right">
           <SyncBadge />
-          <Link to="/lookup" className="icon-link" aria-label="매장에서 찾아보기">
-            🔍
-          </Link>
-          <Link to="/status" className="icon-link" aria-label="상태">
-            ⚙︎
-          </Link>
         </span>
       </header>
 

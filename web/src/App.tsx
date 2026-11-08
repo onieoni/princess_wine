@@ -1,6 +1,8 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
+import TabLayout from "./components/TabBar";
 import Home from "./pages/Home";
 import LookupPage from "./pages/LookupPage";
+import SearchPage from "./pages/SearchPage";
 import StatusPage from "./pages/StatusPage";
 import TastingPage from "./pages/TastingPage";
 import WinePage from "./pages/WinePage";
@@ -9,11 +11,16 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<Home />} />
+        {/* 아래쪽 탭 막대가 있는 화면 */}
+        <Route element={<TabLayout />}>
+          <Route path="/" element={<Home />} />
+          <Route path="/search" element={<SearchPage />} />
+          <Route path="/lookup" element={<LookupPage />} />
+          <Route path="/status" element={<StatusPage />} />
+        </Route>
+        {/* 기록·와인 화면은 '‹ 목록/뒤로'로 돌아간다 */}
         <Route path="/t/:id" element={<TastingPage />} />
         <Route path="/w/:id" element={<WinePage />} />
-        <Route path="/lookup" element={<LookupPage />} />
-        <Route path="/status" element={<StatusPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

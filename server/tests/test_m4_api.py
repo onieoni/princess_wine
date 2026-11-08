@@ -34,6 +34,23 @@ def test_put_wine_requires_name_and_returns_existing_match(client):
     assert again.json()["id"] == first.json()["id"]  # 같은 와인이면 기존 것을 돌려줌
 
 
+def test_wine_detail_has_tasting_profiles_and_cover(client, runner):
+    """와인 상세(M6): 시음마다 맛 수치·향이 있고, 대표 사진 원본 주소가 있다."""
+    first, second = new_id(), new_id()
+    upload_photo(client, first)
+    run_all(runner)  # 라벨 인식 → 와인 연결, 대표 사진
+    wine_id = client.get(f"/api/tastings/{first}").json()["wine"]["id"]
+    client.put(f"/api/tastings/{first}", json={"acidity": 4, "aromas": ["체리"], "rating": 4.0})
+    client.put(f"/api/tastings/{second}", json={"wine_id": wine_id, "acidity": 2, "food_pairing": "치즈"})
+
+    wine = client.get(f"/api/wines/{wine_id}").json()
+    assert wine["cover_url"].startswith("/media/photos/")
+    assert wine["cover_thumb_url"].startswith("/media/thumbs/")
+    by_id = {t["id"]: t for t in wine["tastings"]}
+    assert (by_id[first]["acidity"], by_id[first]["aromas"], by_id[first]["rating"]) == (4, ["체리"], 4.0)
+    assert (by_id[second]["acidity"], by_id[second]["food_pairing"]) == (2, "치즈")
+
+
 def test_put_wine_updates_existing_id(client):
     wid = new_id()
     client.put(f"/api/wines/{wid}", json={"name": "A"})

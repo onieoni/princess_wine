@@ -4,7 +4,7 @@ from sqlalchemy import func
 from sqlmodel import Session, col, select
 
 from ..models import Job, Photo, Tasting, VoiceMemo, Wine
-from ..schemas import JobOut, PhotoOut, TastingDetail, TastingSummary, VoiceOut, WineBrief, WineOut
+from ..schemas import JobOut, PhotoOut, TastingDetail, TastingSummary, VoiceOut, WineBrief, WineOut, WineTasting
 from ..services.jobs import ACTIVE_STATUSES
 from ..services.storage import media_url
 
@@ -103,6 +103,15 @@ def wine_out(session: Session, wine: Wine) -> WineOut:
         id=wine.id, name=wine.name, producer=wine.producer, vintage=wine.vintage, country=wine.country,
         region=wine.region, grapes=list(wine.grapes or []), type=wine.type, abv=wine.abv,
         cover_thumb_url=media_url(cover.thumb_path) if cover else None,
-        tastings=[tasting_summary(session, t) for t in tastings],
+        cover_url=media_url(cover.path) if cover else None,
+        tastings=[wine_tasting(session, t) for t in tastings],
         created_at=wine.created_at, updated_at=wine.updated_at,
+    )
+
+
+def wine_tasting(session: Session, tasting: Tasting) -> WineTasting:
+    return WineTasting(
+        **tasting_summary(session, tasting).model_dump(),
+        sweetness=tasting.sweetness, acidity=tasting.acidity, tannin=tasting.tannin, body=tasting.body,
+        finish=tasting.finish, aromas=list(tasting.aromas or []), food_pairing=tasting.food_pairing,
     )

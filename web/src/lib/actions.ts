@@ -10,12 +10,14 @@ async function addPhotoTx(tastingId: string, blob: Blob, kind: Photo["kind"]) {
   await enqueue({ op: "photo", id }, tastingId);
 }
 
-/** 새 기록 (사진이 있으면 함께). 마신 시각은 폰에서 만든 시각으로 남긴다. */
-export async function createTasting(id: string, photo: Blob | null): Promise<void> {
+/** 새 기록 (사진이 있으면 함께, 와인을 알면 그 와인에 연결). 마신 시각은 폰에서 만든 시각으로 남긴다. */
+export async function createTasting(id: string, photo: Blob | null, wineId?: string): Promise<void> {
   const now = new Date().toISOString();
-  await db.transaction("rw", [db.tastings, db.outbox, db.photos], async () => {
-    await db.tastings.put(emptyTasting(id, now));
-    await enqueue({ op: "tasting", id, patch: { tasted_at: now } }, id);
+  await db.transaction("rw", [db.tastings, db.outbox, db.photos, db.wines], async () => {
+    const rec = emptyTasting(id, now);
+    if (wineId) rec.wine = await briefFor(wineId);
+    await db.tastings.put(rec);
+    await enqueue({ op: "tasting", id, patch: wineId ? { tasted_at: now, wine_id: wineId } : { tasted_at: now } }, id);
     if (photo) await addPhotoTx(id, photo, "label");
   });
   kick();

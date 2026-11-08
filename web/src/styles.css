@@ -709,3 +709,147 @@ textarea.note {
   flex-direction: column;
   align-items: flex-end;
 }
+
+/* 보기 화면 (M6) */
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.view-toggle {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.view-toggle button {
+  min-height: auto;
+  padding: 5px 14px;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.view-toggle button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.month {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.month-label {
+  margin: 6px 2px 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.month-label small {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.gallery-item {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.gallery-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.gallery-placeholder {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 8px;
+  text-align: center;
+  font-size: 0.8rem;
+  font-weight: 600;
+  overflow: hidden;
+}
+
+.gallery-rating {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 55%);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.sentinel {
+  min-height: 1px;
+  text-align: center;
+  font-size: 0.85rem;
+}
+
+.more-link {
+  align-self: flex-start;
+  color: var(--accent);
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.plain-link {
+  text-decoration: none;
+}
+
+.wine-score {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.tag.readonly {
+  padding: 4px 10px;
+}
+
+.tag.readonly small {
+  color: var(--muted);
+}
+
+.bars.readonly .bar-cell {
+  min-height: 16px;
+}
+
+.entry-date {
+  font-weight: 600;
+}
+
+.entry-summary {
+  font-size: 0.92rem;
+}
+
+.chevron {
+  color: var(--muted);
+  font-size: 1.4rem;
+}

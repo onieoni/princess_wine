@@ -1,11 +1,11 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { Link, useNavigate } from "react-router";
-import { errorMessage, isTransientError, newId } from "../api";
+import { errorMessage, isTransientError, newId, wineTitle, type TastingSummary } from "../api";
 import TastingRow from "../components/TastingRow";
 import { createTasting } from "../lib/actions";
 import { db } from "../lib/db";
-import { useSyncState } from "../lib/hooks";
+import { useObjectUrl, useSyncState } from "../lib/hooks";
 import { shrinkImage } from "../lib/image";
 import { loadMoreTastings, refreshLists } from "../lib/merge";
 
@@ -43,9 +43,11 @@ export default function Home() {
     void load();
   }, [load]);
 
-  // 다시 연결되면 목록을 새로 받는다
+  // 끊겼다가 다시 연결되면 목록을 새로 받는다
+  const wasReachable = useRef(sync.reachable);
   useEffect(() => {
-    if (sync.reachable) void load();
+    if (sync.reachable && wasReachable.current === false) void load();
+    wasReachable.current = sync.reachable;
   }, [sync.reachable, load]);
 
   // AI 작업(라벨 인식·정리)이 남은 기록이 있으면 끝날 때까지 가끔 다시 받는다
@@ -56,14 +58,45 @@ export default function Home() {
     return () => window.clearTimeout(timer);
   }, [tastings, load, sync.reachable]);
 
-  async function loadMore() {
-    if (!cursor) return;
+  // 스크롤해서 목록 끝이 보이면 다음 쪽을 받는다
+  const loadingMore = useRef(false);
+  const [moreBusy, setMoreBusy] = useState(false);
+  const loadMore = useCallback(async () => {
+    if (!cursor || loadingMore.current) return;
+    loadingMore.current = true;
+    setMoreBusy(true);
     try {
       setCursor((await loadMoreTastings(cursor)).nextCursor);
     } catch (err) {
-      setError(errorMessage(err));
+      if (!isTransientError(err)) setError(errorMessage(err));
+    } finally {
+      loadingMore.current = false;
+      setMoreBusy(false);
+    }
+  }, [cursor]);
+
+  const sentinel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || !cursor || sync.reachable === false) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) void loadMore();
+    }, { rootMargin: "400px" });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [cursor, sync.reachable, loadMore]);
+
+  const [view, setView] = useState<View>(loadView);
+  function changeView(next: View) {
+    setView(next);
+    try {
+      localStorage.setItem(VIEW_KEY, next);
+    } catch {
+      // 저장이 안 되면 이번에만 적용
     }
   }
+
+  const months = useMemo(() => groupByMonth(done), [done]);
 
   async function startRecord(file: File | null) {
     const id = newId();
@@ -113,7 +146,19 @@ export default function Home() {
       )}
 
       <section className="section">
-        <h2>기록</h2>
+        <div className="section-head">
+          <h2>기록</h2>
+          {done.length > 0 && (
+            <div className="view-toggle" role="group" aria-label="보기 방식">
+              <button type="button" aria-pressed={view === "list"} onClick={() => changeView("list")}>
+                목록
+              </button>
+              <button type="button" aria-pressed={view === "gallery"} onClick={() => changeView("gallery")}>
+                사진
+              </button>
+            </div>
+          )}
+        </div>
         {tastings && done.length === 0 && (
           <p className="empty">
             아직 기록이 없어요.
@@ -121,16 +166,29 @@ export default function Home() {
             아래 <b>+</b> 버튼으로 와인 라벨을 찍어 첫 기록을 남겨 보세요.
           </p>
         )}
-        <div className="list">
-          {done.map((t) => (
-            <TastingRow key={t.id} tasting={t} localThumb={thumbs.get(t.id)} />
-          ))}
-        </div>
-        {cursor && sync.reachable !== false && (
-          <button type="button" className="secondary" onClick={() => void loadMore()}>
-            더 보기
-          </button>
+        {view === "list" ? (
+          months.map((m) => (
+            <div key={m.label} className="month">
+              <h3 className="month-label">
+                {m.label} <small>{m.items.length}</small>
+              </h3>
+              <div className="list">
+                {m.items.map((t) => (
+                  <TastingRow key={t.id} tasting={t} localThumb={thumbs.get(t.id)} />
+                ))}
+              </div>
+            </div>
+          ))
+        ) : (
+          <div className="gallery">
+            {done.map((t) => (
+              <GalleryItem key={t.id} tasting={t} localThumb={thumbs.get(t.id)} />
+            ))}
+          </div>
         )}
+        <div ref={sentinel} className="sentinel">
+          {moreBusy && <span className="muted">더 불러오는 중…</span>}
+        </div>
       </section>
 
       <button type="button" className="text-button" onClick={() => void startRecord(null)} disabled={creating !== null}>
@@ -156,6 +214,46 @@ export default function Home() {
         </div>
       )}
     </main>
+  );
+}
+
+type View = "list" | "gallery";
+const VIEW_KEY = "home-view";
+
+function loadView(): View {
+  try {
+    return localStorage.getItem(VIEW_KEY) === "gallery" ? "gallery" : "list";
+  } catch {
+    return "list";
+  }
+}
+
+/** 마신 달별로 묶는다 (목록은 이미 최신순) */
+function groupByMonth(items: TastingSummary[]) {
+  const months: { label: string; items: TastingSummary[] }[] = [];
+  for (const t of items) {
+    const d = new Date(t.tasted_at);
+    const label = `${d.getFullYear()}년 ${d.getMonth() + 1}월`;
+    const last = months[months.length - 1];
+    if (last?.label === label) last.items.push(t);
+    else months.push({ label, items: [t] });
+  }
+  return months;
+}
+
+/** 사진 보기의 한 칸: 라벨 사진과 별점 */
+function GalleryItem({ tasting, localThumb }: { tasting: TastingSummary; localThumb?: { id: string; blob: Blob } }) {
+  const localUrl = useObjectUrl(localThumb?.blob, localThumb?.id);
+  const thumb = tasting.thumb_url ?? localUrl;
+  return (
+    <Link to={`/t/${tasting.id}`} className="gallery-item" aria-label={wineTitle(tasting.wine)}>
+      {thumb ? (
+        <img src={thumb} alt="" loading="lazy" />
+      ) : (
+        <span className="gallery-placeholder">{wineTitle(tasting.wine)}</span>
+      )}
+      {tasting.rating !== null && <span className="gallery-rating">★ {tasting.rating.toFixed(1)}</span>}
+    </Link>
   );
 }
 

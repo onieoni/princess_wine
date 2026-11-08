@@ -63,9 +63,14 @@ export type TastingSummary = {
   pending_jobs: number;
 };
 
-export type TastingDetail = TastingSummary & Record<TasteField, number | null> & {
-  aromas: string[];
-  food_pairing: string | null;
+/** 와인 상세의 시음 기록: 요약 + 맛 프로필 */
+export type WineTasting = TastingSummary &
+  Record<TasteField, number | null> & {
+    aromas: string[];
+    food_pairing: string | null;
+  };
+
+export type TastingDetail = WineTasting & {
   note: string | null;
   transcript: string | null;
   user_edited: string[];
@@ -88,7 +93,8 @@ export type Wine = {
   type: WineType | null;
   abv: number | null;
   cover_thumb_url: string | null;
-  tastings: TastingSummary[];
+  cover_url?: string | null; // 0.6 서버부터 (폰에 저장된 예전 값에는 없을 수 있음)
+  tastings: WineTasting[];
   created_at: string;
   updated_at: string;
 };

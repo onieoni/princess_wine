@@ -171,6 +171,12 @@ export async function mergeSummaries(items: TastingSummary[]): Promise<void> {
 
 /** 기록 하나를 서버에서 다시 받는다. 서버에서 지워졌으면 'gone'. */
 export async function refreshTasting(id: string): Promise<"ok" | "gone"> {
+  // 폰에서 막 만든 기록은 아직 서버에 없다 (올라가면 그 응답으로 맞춰진다)
+  const local = await db.tastings.get(id);
+  if (local && !local.synced) {
+    const waiting = await db.outbox.where("tastingId").equals(id).filter(isLive).count();
+    if (waiting > 0) return "ok";
+  }
   try {
     await mergeServerDetail(await getTasting(id));
     return "ok";
@@ -230,17 +236,24 @@ export async function saveWine(wine: Wine): Promise<void> {
   });
 }
 
-/** 와인 정보를 서버에서 받는다. 폰에서 고친 것이 아직 안 올라갔으면 폰 값을 둔다. */
-export async function refreshWine(id: string): Promise<void> {
+/** 와인 정보를 서버에서 받는다. 폰에서 고친 것이 아직 안 올라갔으면 폰 값을 둔다. 서버에도 폰에도 없으면 'gone'. */
+export async function refreshWine(id: string): Promise<"ok" | "gone"> {
   const pending = await db.outbox
     .filter((e) => isLive(e) && (e.op === "wine-put" || e.op === "wine-patch") && e.id === id)
     .count();
-  if (pending) return;
+  if (pending) return "ok";
   try {
     await saveWine(await getWine(id));
+    return "ok";
   } catch (err) {
     if (!(err instanceof ApiError && err.status === 404)) throw err;
+    return (await db.wines.get(id)) ? "ok" : "gone";
   }
+}
+
+/** 지운 기록인지 (대기열의 삭제 또는 이번에 지운 것) — 와인 상세의 시음 목록에서 뺀다 */
+export function isDeletedLocally(id: string): boolean {
+  return deletedIds.has(id);
 }
 
 /** 폰에서 만든 와인 ID를 서버가 돌려준 ID로 바꾼다 (같은 와인이 이미 서버에 있을 때). */

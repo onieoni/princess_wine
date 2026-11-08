@@ -1,10 +1,9 @@
 import { useLiveQuery } from "dexie-react-hooks";
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import {
   PRICE_BAND_LABELS,
   REPURCHASE_LABELS,
-  WINE_TYPE_LABELS,
   errorMessage,
   isPending,
   latestJob,
@@ -13,14 +12,13 @@ import {
   type TasteField,
   type TastingDetail,
   type TastingPatch,
-  type Wine,
-  type WinePatch,
-  type WineType,
 } from "../api";
 import AromaTags from "../components/AromaTags";
 import InlineText from "../components/InlineText";
 import StarRating from "../components/StarRating";
 import TasteBars from "../components/TasteBars";
+import WineFacts from "../components/WineFacts";
+import WineForm from "../components/WineForm";
 import { addPhoto, createWine, deleteTasting, editWine, requestRetry, requestStructure } from "../lib/actions";
 import { db, type OutboxEntry } from "../lib/db";
 import { useObjectUrl, useSyncState } from "../lib/hooks";
@@ -307,7 +305,7 @@ function WineSection({
     );
   }
 
-  const place = [wine?.country, wine?.region].filter(Boolean).join(" · ");
+  const count = wine?.tastings.length ?? 0;
   return (
     <section className="card">
       <div className="card-head">
@@ -316,139 +314,11 @@ function WineSection({
           수정
         </button>
       </div>
-      <p className="wine-name">{brief.name || brief.producer}</p>
-      <p className="wine-sub">
-        {[brief.producer !== brief.name ? brief.producer : null, brief.vintage ?? "NV"].filter(Boolean).join(" · ")}
-      </p>
-      <dl className="facts">
-        {place && (
-          <>
-            <dt>산지</dt>
-            <dd>{place}</dd>
-          </>
-        )}
-        {wine && wine.grapes.length > 0 && (
-          <>
-            <dt>품종</dt>
-            <dd>{wine.grapes.join(", ")}</dd>
-          </>
-        )}
-        {brief.type && (
-          <>
-            <dt>종류</dt>
-            <dd>{WINE_TYPE_LABELS[brief.type]}</dd>
-          </>
-        )}
-        {wine?.abv != null && (
-          <>
-            <dt>도수</dt>
-            <dd>{wine.abv}%</dd>
-          </>
-        )}
-      </dl>
-      {wine && wine.tastings.length > 1 && <p className="muted">이 와인을 {wine.tastings.length}번 기록했어요.</p>}
+      <WineFacts brief={brief} wine={wine} />
+      <Link to={`/w/${brief.id}`} className="more-link">
+        {count > 1 ? `이 와인 기록 ${count}개 모아 보기 ›` : "와인 상세 보기 ›"}
+      </Link>
     </section>
-  );
-}
-
-function WineForm({
-  initial,
-  onSubmit,
-  onCancel,
-}: {
-  initial: Wine | null;
-  onSubmit: (patch: WinePatch) => Promise<void>;
-  onCancel?: () => void;
-}) {
-  const [name, setName] = useState(initial?.name ?? "");
-  const [producer, setProducer] = useState(initial?.producer ?? "");
-  const [vintage, setVintage] = useState(initial?.vintage ? String(initial.vintage) : "");
-  const [type, setType] = useState<WineType | "">(initial?.type ?? "");
-  const [country, setCountry] = useState(initial?.country ?? "");
-  const [region, setRegion] = useState(initial?.region ?? "");
-  const [grapes, setGrapes] = useState(initial?.grapes.join(", ") ?? "");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    const year = vintage.trim() ? Number(vintage) : null;
-    if (year !== null && (!Number.isInteger(year) || year < 1800 || year > 2100)) {
-      setError("빈티지는 4자리 연도로 적어 주세요.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await onSubmit({
-        name: name.trim() || null,
-        producer: producer.trim() || null,
-        vintage: year,
-        type: type || null,
-        country: country.trim() || null,
-        region: region.trim() || null,
-        grapes: grapes.split(",").map((g) => g.trim()).filter(Boolean),
-      });
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form className="form" onSubmit={(e) => void submit(e)}>
-      <label>
-        와인 이름 *
-        <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} />
-      </label>
-      <label>
-        생산자
-        <input value={producer} onChange={(e) => setProducer(e.target.value)} maxLength={200} />
-      </label>
-      <div className="form-row">
-        <label>
-          빈티지
-          <input value={vintage} onChange={(e) => setVintage(e.target.value)} inputMode="numeric" placeholder="NV" maxLength={4} />
-        </label>
-        <label>
-          종류
-          <select value={type} onChange={(e) => setType(e.target.value as WineType | "")}>
-            <option value="">모름</option>
-            {(Object.keys(WINE_TYPE_LABELS) as WineType[]).map((t) => (
-              <option key={t} value={t}>
-                {WINE_TYPE_LABELS[t]}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <div className="form-row">
-        <label>
-          국가
-          <input value={country} onChange={(e) => setCountry(e.target.value)} maxLength={100} />
-        </label>
-        <label>
-          지역
-          <input value={region} onChange={(e) => setRegion(e.target.value)} maxLength={100} />
-        </label>
-      </div>
-      <label>
-        품종 (쉼표로 구분)
-        <input value={grapes} onChange={(e) => setGrapes(e.target.value)} placeholder="카베르네 소비뇽, 메를로" />
-      </label>
-      {error && <p className="error">{error}</p>}
-      <div className="form-actions">
-        {onCancel && (
-          <button type="button" className="secondary" onClick={onCancel}>
-            취소
-          </button>
-        )}
-        <button type="submit" className="primary" disabled={busy || !name.trim()}>
-          {busy ? "저장 중…" : "저장"}
-        </button>
-      </div>
-    </form>
   );
 }
 

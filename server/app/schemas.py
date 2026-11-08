@@ -159,6 +159,18 @@ class TastingPage(BaseModel):
     next_cursor: str | None
 
 
+class WineTasting(TastingSummary):
+    """와인 상세 화면의 시음 기록: 요약 + 맛 프로필 (막대·향 태그)."""
+
+    sweetness: int | None
+    acidity: int | None
+    tannin: int | None
+    body: int | None
+    finish: int | None
+    aromas: list[str]
+    food_pairing: str | None
+
+
 class WineOut(BaseModel):
     id: str
     name: str | None
@@ -170,6 +182,7 @@ class WineOut(BaseModel):
     type: str | None
     abv: float | None
     cover_thumb_url: str | None
-    tastings: list[TastingSummary]
+    cover_url: str | None  # 대표 라벨 사진 원본 (와인 상세 화면 위쪽)
+    tastings: list[WineTasting]
     created_at: UTCDateTime
     updated_at: UTCDateTime

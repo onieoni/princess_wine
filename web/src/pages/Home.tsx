@@ -2,6 +2,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { errorMessage, isTransientError, newId, wineTitle, type TastingSummary } from "../api";
+import CalendarView from "../components/CalendarView";
 import TastingRow from "../components/TastingRow";
 import { createTasting } from "../lib/actions";
 import { db } from "../lib/db";
@@ -65,6 +66,8 @@ export default function Home() {
     return () => window.clearTimeout(timer);
   }, [tastings, load, sync.reachable]);
 
+  const [view, setView] = useState<View>(loadView);
+
   // 스크롤해서 목록 끝이 보이면 다음 쪽을 받는다
   const loadingMore = useRef(false);
   const [moreBusy, setMoreBusy] = useState(false);
@@ -91,9 +94,8 @@ export default function Home() {
     }, { rootMargin: "400px" });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [cursor, sync.reachable, loadMore]);
+  }, [cursor, sync.reachable, loadMore, view]); // 달력에서 목록으로 돌아오면 다시 지켜본다
 
-  const [view, setView] = useState<View>(loadView);
   function changeView(next: View) {
     setView(next);
     try {
@@ -160,6 +162,9 @@ export default function Home() {
               <button type="button" aria-pressed={view === "gallery"} onClick={() => changeView("gallery")}>
                 사진
               </button>
+              <button type="button" aria-pressed={view === "calendar"} onClick={() => changeView("calendar")}>
+                달력
+              </button>
             </div>
           )}
         </div>
@@ -170,7 +175,9 @@ export default function Home() {
             아래 <b>+</b> 버튼으로 와인 라벨을 찍어 첫 기록을 남겨 보세요.
           </p>
         )}
-        {view === "list" ? (
+        {view === "calendar" && tastings ? (
+          <CalendarView tastings={tastings} thumbs={thumbs} />
+        ) : view === "list" ? (
           months.map((m) => (
             <div key={m.label} className="month">
               <h3 className="month-label">
@@ -190,9 +197,11 @@ export default function Home() {
             ))}
           </div>
         )}
-        <div ref={sentinel} className="sentinel">
-          {moreBusy && <span className="muted">더 불러오는 중…</span>}
-        </div>
+        {view !== "calendar" && (
+          <div ref={sentinel} className="sentinel">
+            {moreBusy && <span className="muted">더 불러오는 중…</span>}
+          </div>
+        )}
       </section>
 
       <button type="button" className="text-button" onClick={() => void startRecord(null)} disabled={creating !== null}>
@@ -255,12 +264,13 @@ export default function Home() {
   );
 }
 
-type View = "list" | "gallery";
+type View = "list" | "gallery" | "calendar";
 const VIEW_KEY = "home-view";
 
 function loadView(): View {
   try {
-    return localStorage.getItem(VIEW_KEY) === "gallery" ? "gallery" : "list";
+    const saved = localStorage.getItem(VIEW_KEY);
+    return saved === "gallery" || saved === "calendar" ? saved : "list";
   } catch {
     return "list";
   }

@@ -11,6 +11,7 @@ import {
   type WineTasting,
 } from "../api";
 import StarRating from "../components/StarRating";
+import RatingChart from "../components/RatingChart";
 import TasteBars from "../components/TasteBars";
 import WineFacts from "../components/WineFacts";
 import WineForm from "../components/WineForm";
@@ -122,6 +123,7 @@ export default function WinePage() {
             {avgRating === null ? "별점 없음" : `평균 ${avgRating.toFixed(1)}`} · {tastings.length}번 기록
           </span>
         </div>
+        {ratings.length >= 2 && <RatingChart tastings={tastings} />}
         {profile.count > 0 && (
           <>
             <p className="muted small-text">

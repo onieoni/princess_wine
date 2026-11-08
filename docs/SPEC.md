@@ -158,8 +158,9 @@ cellar_items (셀러) — M11 구현: cellar_item (마이그레이션 0006)
   memo, source (manual|photo|import), import_key, created_at, updated_at
   + photo.cellar_item_id (병 사진), tasting.cellar_item_id (마시기로 시작한 기록)
 
-insights (취향 분석 결과)
-  id, generated_at, content (JSON), based_on_count
+insight (취향 분석 결과, 3단계 M14 · 마이그레이션 0007)
+  id, generated_at, based_on_count, provider, model,
+  content (JSON: summary, likes[], dislikes[], recommendations[{title, why, examples[], price_hint}], note)
 
 jobs (백그라운드 작업: 라벨 인식, 받아쓰기, 맛 평가 정리)
   id, kind (label|transcribe|structure), target_id,

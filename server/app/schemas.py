@@ -416,3 +416,35 @@ class StatsOut(BaseModel):
     price_bands: list[StatBand]
     price_unknown: int  # 가격을 알 수 없는 기록 수
     value: list[ValueWineOut]  # 별점 있는 와인, 병당 가격이 낮은 순 (가격 없는 것은 맨 뒤)
+
+
+# --- 취향 분석 (3단계 M14) ---
+class RecommendationOut(BaseModel):
+    title: str  # 스타일·품종·산지
+    why: str
+    examples: list[str]
+    price_hint: str | None
+
+
+class InsightContent(BaseModel):
+    summary: str
+    likes: list[str]
+    dislikes: list[str]
+    recommendations: list[RecommendationOut]
+    note: str | None = None
+
+
+class InsightItemOut(BaseModel):
+    id: str
+    generated_at: UTCDateTime
+    based_on_count: int  # 분석에 쓴 기록 수
+    model: str
+    content: InsightContent
+
+
+class InsightsPage(BaseModel):
+    items: list[InsightItemOut]  # 최신순
+    tastings: int  # 지금 분석에 쓸 수 있는 기록 수 (와인이 연결된 것)
+    rated: int  # 그중 별점 있는 기록 수
+    min_rated: int  # 분석에 필요한 별점 있는 기록 수
+    new_since: int  # 마지막 분석 뒤에 새로 쓰거나 고친 기록 수

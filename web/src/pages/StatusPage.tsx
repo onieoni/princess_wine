@@ -131,6 +131,7 @@ const KIND_LABELS: Record<string, string> = {
   transcribe: "받아쓰기",
   lookup: "찾아보기",
   import: "주문내역",
+  insight: "취향 분석",
 };
 const USD_TO_KRW = 1400;
 

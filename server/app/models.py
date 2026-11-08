@@ -23,8 +23,8 @@ REPURCHASE_VALUES = ("yes", "maybe", "no")
 PRICE_BANDS = ("under_10k", "10k_30k", "30k_50k", "50k_100k", "over_100k")
 PHOTO_KINDS = ("label", "bottle", "other")
 JOB_KINDS = ("label", "transcribe", "structure")
-# AI 호출 기록 종류: 작업 + 매장에서 찾아보기(lookup) + 주문내역 분석(import, M12)
-AI_CALL_KINDS = (*JOB_KINDS, "lookup", "import")
+# AI 호출 기록 종류: 작업 + 매장에서 찾아보기(lookup) + 주문내역 분석(import, M12) + 취향 분석(insight, M14)
+AI_CALL_KINDS = (*JOB_KINDS, "lookup", "import", "insight")
 JOB_STATUSES = ("queued", "running", "done", "failed")
 # label: 라벨 인식이 자동으로 만든 와인, manual: 사용자가 직접 입력한 와인
 WINE_SOURCES = ("label", "manual")
@@ -194,3 +194,17 @@ class AiCall(SQLModel, table=True):
     ok: bool = True
     error: str | None = None
     created_at: datetime = Field(default_factory=utc_now, index=True)
+
+
+class Insight(SQLModel, table=True):
+    """취향 분석 결과 (3단계 M14). 날짜별로 남겨 취향이 어떻게 바뀌었는지 비교한다."""
+
+    __tablename__ = "insight"  # type: ignore[assignment]
+
+    id: str = Field(primary_key=True, max_length=36)
+    generated_at: datetime = Field(default_factory=utc_now, index=True)
+    based_on_count: int  # 분석에 쓴 기록 수
+    provider: str
+    model: str
+    # summary, likes[], dislikes[], recommendations[{title, why, examples[], price_hint}], note
+    content: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))

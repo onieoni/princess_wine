@@ -11,6 +11,7 @@ import {
   type Stats,
   type StatsPeriod,
 } from "../api";
+import InsightCard from "../components/InsightCard";
 import MonthChart from "../components/MonthChart";
 import TasteBars from "../components/TasteBars";
 import { db } from "../lib/db";
@@ -32,7 +33,7 @@ function formatSavedAt(ms: number): string {
   return new Date(ms).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
-/** 분석 탭: 기간별 통계와 가성비 순위 (3단계 M13). 동기화·백업 같은 상태는 ⚙︎에서. */
+/** 분석 탭: AI 취향 분석(M14), 기간별 통계와 가성비 순위(M13). 동기화·백업 같은 상태는 ⚙︎에서. */
 export default function StatsPage() {
   const [params, setParams] = useSearchParams();
   const period = (PERIODS as string[]).includes(params.get("period") ?? "") ? (params.get("period") as StatsPeriod) : "all";
@@ -76,6 +77,9 @@ export default function StatsPage() {
         </Link>
       </header>
 
+      <InsightCard />
+
+      <h2 className="section-title">기록 통계</h2>
       <div className="view-toggle period-toggle" role="group" aria-label="기간">
         {PERIODS.map((p) => (
           <button key={p} type="button" aria-pressed={period === p} onClick={() => setParams(p === "all" ? {} : { period: p }, { replace: true })}>

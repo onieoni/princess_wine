@@ -1,4 +1,4 @@
-"""OpenAI로 라벨 인식, 맛 평가 정리, 주문내역 분석. 응답은 JSON 스키마(구조화 출력)로 받는다."""
+"""OpenAI로 라벨 인식, 맛 평가 정리, 주문내역 분석, 취향 분석. 응답은 JSON 스키마(구조화 출력)로 받는다."""
 
 import base64
 import io
@@ -10,7 +10,7 @@ from openai import OpenAI
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from .ai import CallInfo, LabelInfo, OrderItem, OrderParse, TasteProfile
+from .ai import CallInfo, LabelInfo, OrderItem, OrderParse, Recommendation, TasteInsight, TasteProfile
 
 LABEL_IMAGE_MAX_SIDE = 1536
 
@@ -112,6 +112,41 @@ class OrderOut(BaseModel):
     items: list[OrderItemOut]
 
 
+INSIGHT_INSTRUCTIONS = """너는 사용자의 와인 기록을 보고 취향을 정리해 주고 다음에 살 와인을 추천하는 친절한 소믈리에다.
+기록은 와인마다 한 줄로 정리되어 있다: 와인 정보 | 기록 수와 별점 | 평균 맛 수치(1~5) | 향 태그 | 재구매 의향 | 가격대.
+메모 원문은 들어 있지 않다. 사용자에 대해 기록에 없는 것은 추측하지 않는다.
+
+규칙
+- 모든 말은 기록에 근거한다. 별점이 높은 와인과 낮은 와인을 견주어 차이(종류·품종·산지·맛 수치·향·가격대)를 찾는다.
+- 한국어 존댓말 '~해요' 체로 쓴다. 와인 용어는 쉽게 쓴다.
+- summary: 내 취향 요약 3~4문장. 근거가 되는 숫자를 한두 개 넣는다 (예: "별점 4점 이상 와인 6개 중 5개가 산도 4 이상이에요").
+- likes: 좋아하는 특징 2~5개, 각 25자 이내 (예: "산도가 높은 와인", "체리·라즈베리 향").
+- dislikes: 덜 좋아하는 특징 0~4개, 각 25자 이내. 근거가 없으면 빈 목록.
+- recommendations: 다음에 사 볼 와인 3~5개.
+  - title: 스타일·품종·산지 (예: "뉴질랜드 피노 누아", "북부 론 시라").
+  - 대부분은 아직 마셔 보지 않은 품종·산지로 하되, 좋아한 와인과 비슷한 것을 하나쯤 넣어도 된다.
+  - why: 내 기록과 이어지는 이유, 60자 이내 (예: "별점이 높았던 칠레 카베르네처럼 과일 향이 진하면서 타닌은 더 부드러워요").
+  - examples: 한국에서 구하기 쉬운 실제 와인 0~3개, "생산자 와인이름" 형태. 확실하지 않으면 빈 목록. 이미 마신 와인은 넣지 않는다.
+  - price_hint: 사용자가 주로 사거나 별점이 좋았던 가격대에 맞춘 가격대 (예: "2~3만원대"). 모르면 null.
+- note: 기록이 적거나 한쪽(예: 레드만)으로 치우쳐 분석에 한계가 있으면 한 문장으로 알려 준다. 아니면 null.
+"""
+
+
+class RecommendationOut(BaseModel):
+    title: str = Field(description="스타일·품종·산지")
+    why: str = Field(description="내 기록과 이어지는 이유, 60자 이내")
+    examples: list[str] = Field(description="예시 와인 이름 0~3개")
+    price_hint: str | None = Field(description="가격대, 예: 2~3만원대")
+
+
+class InsightOut(BaseModel):
+    summary: str = Field(description="내 취향 요약 3~4문장")
+    likes: list[str] = Field(description="좋아하는 특징 2~5개")
+    dislikes: list[str] = Field(description="덜 좋아하는 특징 0~4개")
+    recommendations: list[RecommendationOut] = Field(description="다음에 살 와인 3~5개")
+    note: str | None = Field(description="분석의 한계 한 문장, 없으면 null")
+
+
 class AIResponseError(RuntimeError):
     pass
 
@@ -208,6 +243,25 @@ class OpenAIProvider:
             if i.name and i.name.strip()
         ]
         return OrderParse(shop=(out.shop or "").strip() or None, ordered_on=_parse_date(out.ordered_on), items=items), call
+
+
+    def analyze_taste(self, records: str) -> tuple[TasteInsight, CallInfo]:
+        """정리된 기록(메모 원문 없음) → 취향 요약·추천."""
+        out, call = self._parse(INSIGHT_INSTRUCTIONS, [{"type": "input_text", "text": records}], InsightOut)
+        clean = lambda items, limit: [i.strip() for i in items if i and i.strip()][:limit]  # noqa: E731
+        insight = TasteInsight(
+            summary=out.summary.strip(),
+            likes=clean(out.likes, 5),
+            dislikes=clean(out.dislikes, 4),
+            recommendations=[
+                Recommendation(title=r.title.strip(), why=r.why.strip(), examples=clean(r.examples, 3),
+                               price_hint=(r.price_hint or "").strip() or None)
+                for r in out.recommendations[:5]
+                if r.title and r.title.strip()
+            ],
+            note=(out.note or "").strip() or None,
+        )
+        return insight, call
 
 
 def _parse_date(value: str | None) -> date | None:

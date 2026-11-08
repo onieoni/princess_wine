@@ -3,7 +3,7 @@
 from datetime import date
 from pathlib import Path
 
-from .ai import CallInfo, LabelInfo, OrderItem, OrderParse, TasteProfile
+from .ai import CallInfo, LabelInfo, OrderItem, OrderParse, Recommendation, TasteInsight, TasteProfile
 
 FAKE_TRANSCRIPT = "체리와 바닐라 향이 나요. 산도가 높고 타닌은 부드러워요. 여운이 길어요. 스테이크랑 잘 맞았어요. 4점 반, 또 사고 싶어요."
 
@@ -72,3 +72,26 @@ class FakeOrderParser(_Fake):
             ],
         )
         return parse, self._call()
+
+
+class FakeTasteAnalyzer(_Fake):
+    """정해진 분석 결과를 돌려준다. 테스트에서 보낸 글(메모 원문이 없는지)을 확인할 수 있게 남긴다."""
+
+    def __init__(self) -> None:
+        self.last_text: str | None = None
+
+    def analyze_taste(self, records: str) -> tuple[TasteInsight, CallInfo]:
+        self.last_text = records
+        insight = TasteInsight(
+            summary="산도가 높고 타닌이 부드러운 레드를 좋아해요. 오크 향이 강하면 별점이 낮은 편이에요.",
+            likes=["높은 산도", "체리·베리 향", "가벼운~중간 바디"],
+            dislikes=["강한 오크"],
+            recommendations=[
+                Recommendation(title="뉴질랜드 피노 누아", why="산도가 좋고 타닌이 부드러워요",
+                               examples=["Test Estate Pinot Noir"], price_hint="3~4만원대"),
+                Recommendation(title="이탈리아 바르베라", why="산도가 높고 과일 향이 풍부해요", price_hint="2~3만원대"),
+                Recommendation(title="보졸레 빌라주", why="가볍고 상큼한 레드예요", examples=[], price_hint="2만원대"),
+            ],
+            note=None,
+        )
+        return insight, self._call()

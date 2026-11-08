@@ -1,6 +1,6 @@
 """AI 기능의 공통 인터페이스와 제공자 선택.
 
-- 라벨 인식·맛 평가 정리: openai | fake
+- 라벨 인식·맛 평가 정리·주문내역 분석·취향 분석: openai | fake
 - 받아쓰기: mlx (맥미니 Whisper) | fake
 쓸 수 없는 제공자(키 없음, 맥이 아님)는 None이 되고, 그 작업은 대기열에서 기다린다.
 """
@@ -67,6 +67,27 @@ class OrderParse:
 
 
 @dataclass
+class Recommendation:
+    """다음에 살 와인 추천 하나 (M14)."""
+
+    title: str  # 스타일·품종·산지 (예: 뉴질랜드 피노 누아)
+    why: str  # 내 기록과 이어지는 이유
+    examples: list[str] = field(default_factory=list)  # 예시 와인 이름 (생산자 + 이름)
+    price_hint: str | None = None  # 가격대 (예: 2~4만원대)
+
+
+@dataclass
+class TasteInsight:
+    """취향 분석 결과 (M14)."""
+
+    summary: str
+    likes: list[str] = field(default_factory=list)
+    dislikes: list[str] = field(default_factory=list)
+    recommendations: list[Recommendation] = field(default_factory=list)
+    note: str | None = None  # 기록이 적거나 치우쳤을 때 한마디
+
+
+@dataclass
 class CallInfo:
     """AI 호출 한 번의 기록 (비용 확인용)."""
 
@@ -104,6 +125,13 @@ class OrderParser(Protocol):
     def parse_order(self, text: str) -> tuple[OrderParse, CallInfo]: ...
 
 
+class TasteAnalyzer(Protocol):
+    provider_name: str
+    model_name: str
+
+    def analyze_taste(self, records: str) -> tuple[TasteInsight, CallInfo]: ...
+
+
 @dataclass
 class Providers:
     label_reader: LabelReader | None
@@ -113,6 +141,7 @@ class Providers:
     transcriber_name: str
     problems: list[str] = field(default_factory=list)  # 쓸 수 없는 이유 (상태 확인 화면에 표시)
     order_parser: OrderParser | None = None  # 주문내역 분석 (M12)
+    taste_analyzer: TasteAnalyzer | None = None  # 취향 분석 (M14)
 
 
 def mlx_available() -> bool:
@@ -120,7 +149,7 @@ def mlx_available() -> bool:
 
 
 def build_providers(settings: Settings) -> Providers:
-    from .ai_fake import FakeLabelReader, FakeOrderParser, FakeStructurer, FakeTranscriber
+    from .ai_fake import FakeLabelReader, FakeOrderParser, FakeStructurer, FakeTasteAnalyzer, FakeTranscriber
 
     ai = settings.ai_provider.strip().lower()
     stt = settings.transcriber.strip().lower()
@@ -130,9 +159,11 @@ def build_providers(settings: Settings) -> Providers:
     structurer: Structurer | None = None
     transcriber: Transcriber | None = None
     order_parser: OrderParser | None = None
+    taste_analyzer: TasteAnalyzer | None = None
 
     if ai == "fake":
         label_reader, structurer, order_parser = FakeLabelReader(), FakeStructurer(), FakeOrderParser()
+        taste_analyzer = FakeTasteAnalyzer()
     elif ai == "openai":
         key = settings.openai_api_key.get_secret_value().strip() if settings.openai_api_key else ""
         if key:
@@ -144,7 +175,7 @@ def build_providers(settings: Settings) -> Providers:
                 reasoning_effort=settings.openai_reasoning_effort,
                 timeout=settings.openai_timeout_seconds,
             )
-            label_reader = structurer = order_parser = provider
+            label_reader = structurer = order_parser = taste_analyzer = provider
         else:
             problems.append("OPENAI_API_KEY가 비어 있음")
     else:
@@ -165,4 +196,4 @@ def build_providers(settings: Settings) -> Providers:
     for problem in problems:
         log.warning("AI 제공자 문제: %s", problem)
     return Providers(label_reader, transcriber, structurer, ai_provider=ai, transcriber_name=stt, problems=problems,
-                     order_parser=order_parser)
+                     order_parser=order_parser, taste_analyzer=taste_analyzer)

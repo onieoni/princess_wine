@@ -12,6 +12,9 @@ dependencies = [
   "alembic>=1.14",
   "pillow>=11",
   "pillow-heif>=0.20",
+  "openai>=1.66",
+  # 받아쓰기(Whisper)는 Apple Silicon 맥에서만 동작한다. 다른 곳에서는 설치하지 않는다.
+  "mlx-whisper>=0.4; sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
 
 [dependency-groups]

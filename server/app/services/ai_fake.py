@@ -2,14 +2,22 @@
 
 from pathlib import Path
 
-from .ai import LabelInfo, TasteProfile
+from .ai import CallInfo, LabelInfo, TasteProfile
 
 FAKE_TRANSCRIPT = "체리와 바닐라 향이 나요. 산도가 높고 타닌은 부드러워요. 여운이 길어요. 스테이크랑 잘 맞았어요. 4점 반, 또 사고 싶어요."
 
 
-class FakeLabelReader:
-    def read_label(self, image_path: Path) -> LabelInfo:
-        return LabelInfo(
+class _Fake:
+    provider_name = "fake"
+    model_name = "fake"
+
+    def _call(self) -> CallInfo:
+        return CallInfo(provider="fake", model="fake", input_tokens=0, output_tokens=0)
+
+
+class FakeLabelReader(_Fake):
+    def read_label(self, image_path: Path) -> tuple[LabelInfo, CallInfo]:
+        info = LabelInfo(
             name="테스트 와인",
             producer="Fake Winery",
             vintage=2020,
@@ -19,16 +27,17 @@ class FakeLabelReader:
             type="red",
             abv=13.5,
         )
+        return info, self._call()
 
 
-class FakeTranscriber:
-    def transcribe(self, audio_path: Path) -> str:
-        return FAKE_TRANSCRIPT
+class FakeTranscriber(_Fake):
+    def transcribe(self, audio_path: Path) -> tuple[str, CallInfo]:
+        return FAKE_TRANSCRIPT, self._call()
 
 
-class FakeStructurer:
-    def structure(self, transcript: str, wine: LabelInfo | None) -> TasteProfile:
-        return TasteProfile(
+class FakeStructurer(_Fake):
+    def structure(self, transcript: str, wine: LabelInfo | None) -> tuple[TasteProfile, CallInfo]:
+        profile = TasteProfile(
             sweetness=2,
             acidity=4,
             tannin=2,
@@ -40,3 +49,4 @@ class FakeStructurer:
             rating_hint=4.5,
             repurchase_hint="yes",
         )
+        return profile, self._call()

@@ -175,3 +175,59 @@ def test_worker_thread_processes_jobs(settings):
                 break
             time.sleep(0.05)
         assert client.get(f"/api/tastings/{tid}").json()["wine"]["name"] == "테스트 와인"
+
+
+def test_ai_calls_are_logged_and_summarized(client, runner, app):
+    tid = new_id()
+    put_photo(client, tid)
+    put_voice(client, tid)
+    run_all(runner)
+    usage = client.get("/api/ai-usage").json()
+    kinds = sorted((item["kind"], item["calls"], item["failed"]) for item in usage["items"])
+    assert kinds == [("label", 1, 0), ("structure", 1, 0), ("transcribe", 1, 0)]
+    assert usage["total_est_usd"] is None  # 가격을 설정하지 않음
+
+
+def test_failed_ai_call_is_logged_even_though_job_rolls_back(app, client):
+    from app.models import AiCall
+    from app.services.pipeline import handle_label
+
+    class BrokenReader:
+        provider_name = "openai"
+        model_name = "gpt-test"
+
+        def read_label(self, path):
+            raise TimeoutError("응답 시간 초과")
+
+    runner = JobRunner(app.state.engine, {
+        "label": lambda s, j: handle_label(s, j, reader=BrokenReader(), settings=app.state.settings)
+    })
+    put_photo(client, new_id())
+    assert runner.run_once() is True
+    with Session(app.state.engine) as session:
+        call = session.exec(select(AiCall)).one()
+        assert (call.ok, call.provider, call.model) == (False, "openai", "gpt-test")
+        assert "응답 시간 초과" in call.error
+
+
+def test_ai_usage_estimates_cost_when_prices_set(settings):
+    from fastapi.testclient import TestClient
+    from sqlmodel import Session as S
+
+    from app.main import create_app
+    from app.models import AiCall
+
+    settings = settings.model_copy(update={"openai_price_input_per_1m": 1.0, "openai_price_output_per_1m": 4.0})
+    app = create_app(settings)
+    with TestClient(app) as client:
+        with S(app.state.engine) as session:
+            session.add(AiCall(kind="label", target_id="p", provider="openai", model="gpt-test",
+                               input_tokens=1_000_000, output_tokens=500_000, duration_ms=2000))
+            session.add(AiCall(kind="transcribe", target_id="v", provider="mlx", model="whisper", duration_ms=5000))
+            session.commit()
+        usage = client.get("/api/ai-usage").json()
+    label = next(i for i in usage["items"] if i["kind"] == "label")
+    assert label["est_usd"] == 3.0  # 1M × $1 + 0.5M × $4
+    assert label["avg_seconds"] == 2.0
+    assert next(i for i in usage["items"] if i["kind"] == "transcribe")["est_usd"] is None
+    assert usage["total_est_usd"] == 3.0

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { errorMessage, formatBytes, testUpload, type UploadResult } from "./api";
 import ResultTable from "./ResultTable";
 
-const MAX_SECONDS = 10;
+const MAX_SECONDS = 60;
 // 아이폰은 mp4(AAC), 안드로이드 Chrome은 webm(Opus)을 주로 지원한다
 const MIME_CANDIDATES = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"];
 

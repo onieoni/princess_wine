@@ -6,17 +6,47 @@ AI 결과를 DB에 반영하는 규칙
 - 별점·재구매 의향은 비어 있을 때만 제안값으로 채운다.
 """
 
+import time
 import uuid
+from collections.abc import Callable
 from functools import partial
+from typing import TypeVar
 
 from sqlmodel import Session, col, select
 
 from ..config import Settings
-from ..models import REPURCHASE_VALUES, TASTE_LEVEL_FIELDS, WINE_TYPES, Job, Photo, Tasting, VoiceMemo, Wine
+from ..models import REPURCHASE_VALUES, TASTE_LEVEL_FIELDS, WINE_TYPES, AiCall, Job, Photo, Tasting, VoiceMemo, Wine
 from ..timeutil import utc_now
-from .ai import LabelInfo, LabelReader, Providers, Structurer, TasteProfile, Transcriber
+from .ai import CallInfo, LabelInfo, LabelReader, Providers, Structurer, TasteProfile, Transcriber
 from .jobs import Handler, enqueue
 from .matching import match_key
+
+T = TypeVar("T")
+
+
+def traced_call(session: Session, kind: str, target_id: str, provider: object,
+                call: Callable[[], tuple[T, CallInfo]]) -> T:
+    """AI 호출을 실행하고 모델·토큰·걸린 시간을 ai_call 테이블에 남긴다.
+    실패도 남긴다 (작업 세션은 실패 시 되돌려지므로 별도 세션으로 기록)."""
+    started = time.monotonic()
+    try:
+        result, info = call()
+    except Exception as exc:
+        with Session(session.get_bind()) as other:
+            other.add(AiCall(
+                kind=kind, target_id=target_id,
+                provider=getattr(provider, "provider_name", "?"), model=getattr(provider, "model_name", "?"),
+                duration_ms=int((time.monotonic() - started) * 1000), ok=False,
+                error=f"{type(exc).__name__}: {exc}"[:500],
+            ))
+            other.commit()
+        raise
+    session.add(AiCall(
+        kind=kind, target_id=target_id, provider=info.provider, model=info.model,
+        input_tokens=info.input_tokens, output_tokens=info.output_tokens,
+        duration_ms=int((time.monotonic() - started) * 1000), ok=True,
+    ))
+    return result
 
 # AI 정리가 채우는 시음 항목
 AI_TASTING_FIELDS = (*TASTE_LEVEL_FIELDS, "aromas", "food_pairing", "summary")
@@ -94,7 +124,8 @@ def handle_label(session: Session, job: Job, *, reader: LabelReader, settings: S
     photo = session.get(Photo, job.target_id)
     if photo is None:
         return
-    info = reader.read_label(settings.media_path / photo.path)
+    path = settings.media_path / photo.path
+    info = traced_call(session, "label", photo.id, reader, lambda: reader.read_label(path))
     apply_label_result(session, photo, info)
 
 
@@ -120,7 +151,8 @@ def handle_transcribe(session: Session, job: Job, *, transcriber: Transcriber, s
     voice = session.get(VoiceMemo, job.target_id)
     if voice is None:
         return
-    text = transcriber.transcribe(settings.media_path / voice.audio_path)
+    path = settings.media_path / voice.audio_path
+    text = traced_call(session, "transcribe", voice.id, transcriber, lambda: transcriber.transcribe(path))
     apply_transcript(session, voice, text, max_attempts=settings.job_max_attempts)
 
 
@@ -159,7 +191,9 @@ def handle_structure(session: Session, job: Job, *, structurer: Structurer) -> N
     if tasting is None or not tasting.transcript:
         return
     wine = session.get(Wine, tasting.wine_id) if tasting.wine_id else None
-    profile = structurer.structure(tasting.transcript, wine_info(wine))
+    transcript, info = tasting.transcript, wine_info(wine)
+    profile = traced_call(session, "structure", tasting.id, structurer,
+                          lambda: structurer.structure(transcript, info))
     apply_structure_result(tasting, profile)
 
 

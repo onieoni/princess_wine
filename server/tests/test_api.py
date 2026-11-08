@@ -21,11 +21,13 @@ def test_health_without_ai_providers_has_no_handlers(settings):
 
     from app.main import create_app
 
-    settings = settings.model_copy(update={"ai_provider": "openai", "transcriber": "mlx"})
+    settings = settings.model_copy(update={"ai_provider": "openai", "transcriber": "nope"})
     with TestClient(create_app(settings)) as client:
         body = client.get("/api/health").json()
     assert body["ai_provider"] == "openai"
     assert body["job_handlers"] == []
+    assert any("OPENAI_API_KEY" in p for p in body["ai_problems"])
+    assert "sk-" not in str(body)
 
 
 def test_m1_upload_photo_saved_with_detected_format(client, settings):

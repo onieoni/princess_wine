@@ -36,7 +36,10 @@ def health(request: Request, session: SessionDep, settings: SettingsDep) -> dict
         "ffmpeg": shutil.which("ffmpeg") is not None,
         "web_built": (settings.web_dist / "index.html").is_file(),
         "ai_provider": providers.ai_provider,
+        "ai_model": getattr(providers.label_reader, "model_name", None),
         "transcriber": providers.transcriber_name,
+        "transcriber_model": getattr(providers.transcriber, "model_name", None),
+        "ai_problems": providers.problems,
         # 지금 처리할 수 있는 작업 종류. 없는 종류는 대기열에서 기다린다.
         "job_handlers": sorted(runner.handlers),
         "jobs": job_counts(session),

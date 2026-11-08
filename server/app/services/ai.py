@@ -1,14 +1,19 @@
 """AI 기능의 공통 인터페이스와 제공자 선택.
 
-M2: 가짜(fake) 제공자만 있다. openai / claude / mlx 는 M3에서 연결하며,
-그 전까지 해당 작업은 실패시키지 않고 대기열에서 기다리게 둔다.
+- 라벨 인식·맛 평가 정리: openai | fake
+- 받아쓰기: mlx (맥미니 Whisper) | fake
+쓸 수 없는 제공자(키 없음, 맥이 아님)는 None이 되고, 그 작업은 대기열에서 기다린다.
 """
 
+import importlib.util
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
 from ..config import Settings
+
+log = logging.getLogger("wine_diary.ai")
 
 
 @dataclass
@@ -38,16 +43,35 @@ class TasteProfile:
     repurchase_hint: str | None = None
 
 
+@dataclass
+class CallInfo:
+    """AI 호출 한 번의 기록 (비용 확인용)."""
+
+    provider: str
+    model: str
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
 class LabelReader(Protocol):
-    def read_label(self, image_path: Path) -> LabelInfo: ...
+    provider_name: str
+    model_name: str
+
+    def read_label(self, image_path: Path) -> tuple[LabelInfo, CallInfo]: ...
 
 
 class Transcriber(Protocol):
-    def transcribe(self, audio_path: Path) -> str: ...
+    provider_name: str
+    model_name: str
+
+    def transcribe(self, audio_path: Path) -> tuple[str, CallInfo]: ...
 
 
 class Structurer(Protocol):
-    def structure(self, transcript: str, wine: LabelInfo | None) -> TasteProfile: ...
+    provider_name: str
+    model_name: str
+
+    def structure(self, transcript: str, wine: LabelInfo | None) -> tuple[TasteProfile, CallInfo]: ...
 
 
 @dataclass
@@ -57,6 +81,11 @@ class Providers:
     structurer: Structurer | None
     ai_provider: str
     transcriber_name: str
+    problems: list[str] = field(default_factory=list)  # 쓸 수 없는 이유 (상태 확인 화면에 표시)
+
+
+def mlx_available() -> bool:
+    return importlib.util.find_spec("mlx_whisper") is not None
 
 
 def build_providers(settings: Settings) -> Providers:
@@ -64,6 +93,7 @@ def build_providers(settings: Settings) -> Providers:
 
     ai = settings.ai_provider.strip().lower()
     stt = settings.transcriber.strip().lower()
+    problems: list[str] = []
 
     label_reader: LabelReader | None = None
     structurer: Structurer | None = None
@@ -71,7 +101,35 @@ def build_providers(settings: Settings) -> Providers:
 
     if ai == "fake":
         label_reader, structurer = FakeLabelReader(), FakeStructurer()
+    elif ai == "openai":
+        key = settings.openai_api_key.get_secret_value().strip() if settings.openai_api_key else ""
+        if key:
+            from .ai_openai import OpenAIProvider
+
+            provider = OpenAIProvider(
+                api_key=key,
+                model=settings.openai_model,
+                reasoning_effort=settings.openai_reasoning_effort,
+                timeout=settings.openai_timeout_seconds,
+            )
+            label_reader = structurer = provider
+        else:
+            problems.append("OPENAI_API_KEY가 비어 있음")
+    else:
+        problems.append(f"지원하지 않는 AI_PROVIDER: {ai}")
+
     if stt == "fake":
         transcriber = FakeTranscriber()
+    elif stt == "mlx":
+        if mlx_available():
+            from .ai_mlx import MlxTranscriber
 
-    return Providers(label_reader, transcriber, structurer, ai_provider=ai, transcriber_name=stt)
+            transcriber = MlxTranscriber(model=settings.whisper_model)
+        else:
+            problems.append("mlx-whisper를 쓸 수 없음 (Apple Silicon 맥 전용)")
+    else:
+        problems.append(f"지원하지 않는 TRANSCRIBER: {stt}")
+
+    for problem in problems:
+        log.warning("AI 제공자 문제: %s", problem)
+    return Providers(label_reader, transcriber, structurer, ai_provider=ai, transcriber_name=stt, problems=problems)

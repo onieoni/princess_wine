@@ -1,0 +1,152 @@
+"""OpenAI로 라벨 인식, 맛 평가 정리. 응답은 JSON 스키마(구조화 출력)로 받는다."""
+
+import base64
+import io
+from pathlib import Path
+from typing import Any, Literal
+
+from openai import OpenAI
+from PIL import Image, ImageOps
+from pydantic import BaseModel, Field
+
+from .ai import CallInfo, LabelInfo, TasteProfile
+
+LABEL_IMAGE_MAX_SIDE = 1536
+
+LABEL_INSTRUCTIONS = """\
+너는 와인 라벨을 읽는 도우미다. 사진 속 와인 라벨(앞면이나 뒷면)에서 정보를 뽑는다.
+
+규칙
+- 라벨에 보이거나 라벨 내용으로 확실히 알 수 있는 것만 채운다. 모르면 null, 목록은 빈 목록. 추측하지 않는다.
+- name: 와인 이름(퀴베 이름). 라벨에 적힌 원래 표기 그대로. 따로 와인 이름이 없고 생산자 이름이 곧 와인 이름이면 생산자 이름을 쓴다.
+- producer: 생산자, 와이너리, 샤토 이름. 원래 표기 그대로.
+- vintage: 수확 연도(4자리 정수). 논빈티지(NV)이거나 보이지 않으면 null.
+- country, region: 한국어 통용 표기. 예: 프랑스/보르도, 이탈리아/토스카나, 미국/나파 밸리, 칠레/마이포 밸리.
+- grapes: 품종의 한국어 통용 표기. 예: 카베르네 소비뇽, 메를로, 피노 누아, 샤르도네, 소비뇽 블랑, 시라. \
+라벨에 없으면 원산지 규정으로 확실할 때만 채운다 (예: 샤블리 → 샤르도네).
+- type: red, white, rose, sparkling, dessert, fortified 중 하나. 확실하지 않으면 null.
+- abv: 알코올 도수(%) 숫자가 보이면.
+- 사진에 와인 라벨이 없으면 is_wine_label=false로 하고 나머지는 비운다.
+"""
+
+STRUCTURE_INSTRUCTIONS = """\
+너는 와인 테이스팅 노트를 정리하는 도우미다. 사용자가 와인을 마시며 말한 것을 받아쓴 글(음성 인식 오류가 있을 수 있음)을 항목별로 정리한다.
+
+규칙
+- 사용자가 말한 내용만 근거로 한다. 말하지 않은 항목은 null, 목록은 빈 목록.
+- 음성 인식 오류로 보이는 와인 용어는 문맥에 맞게 바로잡아 이해한다 (예: 타닝→타닌, 바디 감→바디감).
+- sweetness(당도), acidity(산도), tannin(타닌), body(바디), finish(여운): 1~5 정수. \
+1=매우 낮음·약함·짧음, 3=보통, 5=매우 높음·강함·긺. \
+예: 드라이하다→당도 1, 산도가 꽤 높다→산도 4, 타닌이 부드럽다→타닌 2, 묵직하다→바디 4~5, 여운이 길다→여운 4.
+- aromas: 향과 맛 표현을 짧은 한국어 명사로, 최대 8개. 예: 체리, 블랙커런트, 바닐라, 오크, 가죽, 꽃, 시트러스, 미네랄.
+- food_pairing: 같이 먹었거나 어울린다고 말한 음식. 없으면 null.
+- summary: 사용자의 인상을 담은 한 줄 총평. 한국어 메모체, 40자 이내.
+- rating_hint: 사용자가 점수를 말했을 때만. 0.5~5.0, 0.5 단위 (예: 4점 반→4.5, 별 네 개→4.0).
+- repurchase_hint: 다시 사겠다면 yes, 글쎄·모르겠다면 maybe, 안 사겠다면 no. 말하지 않았으면 null.
+"""
+
+
+class LabelOut(BaseModel):
+    is_wine_label: bool = Field(description="사진에 와인 라벨이 보이면 true")
+    name: str | None = Field(description="와인 이름, 라벨 원래 표기")
+    producer: str | None = Field(description="생산자, 라벨 원래 표기")
+    vintage: int | None = Field(description="수확 연도 4자리, 없으면 null")
+    country: str | None = Field(description="생산 국가, 한국어")
+    region: str | None = Field(description="생산 지역, 한국어")
+    grapes: list[str] = Field(description="품종, 한국어")
+    type: Literal["red", "white", "rose", "sparkling", "dessert", "fortified"] | None
+    abv: float | None = Field(description="알코올 도수(%)")
+
+
+class TasteOut(BaseModel):
+    sweetness: int | None = Field(description="당도 1~5")
+    acidity: int | None = Field(description="산도 1~5")
+    tannin: int | None = Field(description="타닌 1~5")
+    body: int | None = Field(description="바디 1~5")
+    finish: int | None = Field(description="여운 1~5")
+    aromas: list[str] = Field(description="향·맛 태그, 한국어 명사")
+    food_pairing: str | None
+    summary: str | None = Field(description="한 줄 총평, 40자 이내")
+    rating_hint: float | None = Field(description="사용자가 말한 별점, 0.5 단위")
+    repurchase_hint: Literal["yes", "maybe", "no"] | None
+
+
+class AIResponseError(RuntimeError):
+    pass
+
+
+def image_to_data_url(path: Path, max_side: int = LABEL_IMAGE_MAX_SIDE) -> str:
+    with Image.open(path) as opened:
+        image = ImageOps.exif_transpose(opened).convert("RGB")
+    image.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    image.save(buf, "JPEG", quality=85)
+    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def describe_wine(wine: LabelInfo | None) -> str:
+    if wine is None:
+        return "모름"
+    parts = [wine.producer, wine.name, str(wine.vintage) if wine.vintage else None]
+    extra = [wine.country, wine.region, ", ".join(wine.grapes) if wine.grapes else None, wine.type]
+    head = " ".join(p for p in parts if p) or "이름 모름"
+    tail = " / ".join(p for p in extra if p)
+    return f"{head} ({tail})" if tail else head
+
+
+class OpenAIProvider:
+    provider_name = "openai"
+
+    def __init__(self, *, api_key: str, model: str, reasoning_effort: str = "low",
+                 timeout: float = 90.0, client: Any = None) -> None:
+        self.model_name = model
+        self.reasoning_effort = reasoning_effort.strip()
+        self.client = client or OpenAI(api_key=api_key, timeout=timeout, max_retries=2)
+
+    def _parse(self, instructions: str, content: list[dict], schema: type[BaseModel]) -> tuple[Any, CallInfo]:
+        kwargs: dict[str, Any] = {
+            "model": self.model_name,
+            "instructions": instructions,
+            "input": [{"role": "user", "content": content}],
+            "text_format": schema,
+            "store": False,  # OpenAI 쪽에 응답을 남기지 않음
+        }
+        if self.reasoning_effort:
+            kwargs["reasoning"] = {"effort": self.reasoning_effort}
+        response = self.client.responses.parse(**kwargs)
+        usage = getattr(response, "usage", None)
+        call = CallInfo(
+            provider="openai",
+            model=self.model_name,
+            input_tokens=getattr(usage, "input_tokens", None),
+            output_tokens=getattr(usage, "output_tokens", None),
+        )
+        parsed = getattr(response, "output_parsed", None)
+        if parsed is None:
+            status = getattr(response, "status", None)
+            raise AIResponseError(f"모델이 정해진 형식으로 답하지 않았습니다 (status={status})")
+        return parsed, call
+
+    def read_label(self, image_path: Path) -> tuple[LabelInfo, CallInfo]:
+        content = [
+            {"type": "input_text", "text": "이 와인 라벨 사진에서 정보를 읽어 주세요."},
+            {"type": "input_image", "image_url": image_to_data_url(image_path), "detail": "high"},
+        ]
+        out, call = self._parse(LABEL_INSTRUCTIONS, content, LabelOut)
+        if not out.is_wine_label:
+            return LabelInfo(), call
+        info = LabelInfo(
+            name=out.name, producer=out.producer, vintage=out.vintage, country=out.country,
+            region=out.region, grapes=list(out.grapes), type=out.type, abv=out.abv,
+        )
+        return info, call
+
+    def structure(self, transcript: str, wine: LabelInfo | None) -> tuple[TasteProfile, CallInfo]:
+        text = f"와인: {describe_wine(wine)}\n\n받아쓴 글:\n{transcript.strip()}"
+        out, call = self._parse(STRUCTURE_INSTRUCTIONS, [{"type": "input_text", "text": text}], TasteOut)
+        profile = TasteProfile(
+            sweetness=out.sweetness, acidity=out.acidity, tannin=out.tannin, body=out.body,
+            finish=out.finish, aromas=list(out.aromas), food_pairing=out.food_pairing,
+            summary=out.summary, rating_hint=out.rating_hint, repurchase_hint=out.repurchase_hint,
+        )
+        return profile, call

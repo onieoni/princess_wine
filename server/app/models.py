@@ -130,3 +130,22 @@ class Job(SQLModel, table=True):
     last_error: str | None = None
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
+
+
+class AiCall(SQLModel, table=True):
+    """AI 호출 기록. 비용(토큰)과 속도를 확인하는 데 쓴다."""
+
+    __tablename__ = "ai_call"  # type: ignore[assignment]
+    __table_args__ = (CheckConstraint(_in("kind", JOB_KINDS), name="kind"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    kind: str
+    target_id: str = Field(index=True)
+    provider: str  # openai | mlx | fake
+    model: str
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    duration_ms: int
+    ok: bool = True
+    error: str | None = None
+    created_at: datetime = Field(default_factory=utc_now, index=True)

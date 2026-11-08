@@ -26,7 +26,7 @@
 | 보기 기능 | 타임라인/갤러리, 검색·필터, 통계, 취향 분석/추천 |
 | 디자인 | 폰의 라이트/다크 설정을 따라감 |
 | AI | OpenAI API (GPT, 맥미니 서버에서만 호출). 설정(`AI_PROVIDER`)으로 제공자를 바꿀 수 있게 작성 (openai / claude / fake) |
-| 백업 | 매일 밤 클라우드 폴더로 자동 백업 |
+| 백업 | 매일 새벽 3시 iCloud Drive(`WineDiaryBackup`)로 자동 백업: DB 스냅샷 30일 보관 + 사진·파일 (2026-11-08 iCloud Drive로 결정) |
 | 개발 흐름 | Windows PC에서 개발 → GitHub 비공개 저장소 → 맥미니에서 받아 실행 |
 
 ## 3. 시스템 구성

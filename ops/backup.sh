@@ -87,7 +87,7 @@ rsync -a \
   --exclude 'wine.db' --exclude 'wine.db-*' --exclude 'backups/' \
   --exclude 'backup-status.json*' --exclude '*.part' \
   "$DATA_DIR/" "$BACKUP_DIR/files/"
-log "파일 복사: $(du -sh "$BACKUP_DIR/files" | cut -f1)"
+log "파일 복사: $(du -sh "$BACKUP_DIR/files" | awk '{print $1}')"
 
 STEP="오래된 스냅샷 정리"
 find "$BACKUP_DIR/db" -name 'wine-*.db' -type f -mtime +"$KEEP_DAYS" -print -delete | sed 's/^/지움: /'

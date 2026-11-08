@@ -12,6 +12,7 @@
 | [docs/SPEC.md](docs/SPEC.md) | 요구사항 정의서 (결정 사항, 화면, 데이터 모델, AI 처리) |
 | [docs/MVP_PLAN.md](docs/MVP_PLAN.md) | 1단계 개발 계획 (마일스톤 M0~M7) |
 | [docs/SETUP_M0.md](docs/SETUP_M0.md) | M0 준비 가이드 (GitHub, 맥미니, Tailscale, API 키) |
+| [docs/RUNBOOK.md](docs/RUNBOOK.md) | 운영 안내 (배포, 상태 보기, 재시작, 백업, 복원, 새 맥으로 옮기기) |
 
 ## 구성
 
@@ -29,13 +30,14 @@ wine-diary/
 
 ## 현재 상태
 
-**M6 — 보기 화면.** 앱 주소: https://selee-macmini.tail848bb5.ts.net (Tailscale 연결 필요)
+**M7 — 백업·운영 (1단계 MVP 마일스톤 모두 구현).** 앱 주소: https://selee-macmini.tail848bb5.ts.net (Tailscale 연결 필요)
 
 - 홈: 작성 중 / 마신 달별 기록 타임라인(목록·사진 보기, 스크롤하면 더 불러옴), **+** 로 라벨 찍어 새 기록 (사진 없이도 가능)
 - 와인 상세: 와인 정보(수정), 평균 별점, 평균 맛 막대·자주 나온 향, 시음 기록 목록, 이 와인 또 기록하기
 - 기록 화면: 라벨 인식 → 와인 정보(수정·직접 입력), 별점(0.5 단위), 맛 메모 → AI 정리(수치·향·총평, 수정 가능), 가격대, 재구매 의향, 마신 날, 완료·삭제
 - 오프라인: 연결이 없어도 기록은 폰에 저장되고, 앱을 열거나 연결되면 자동으로 올라감
-- 상태 화면(⚙︎): 동기화(올릴 것, 마지막 동기화), 환경 점검, 서버·AI 정보, 최근 30일 AI 사용량
+- 상태 화면(⚙︎): 동기화(올릴 것, 마지막 동기화), 백업, 환경 점검, 서버·AI 정보, 최근 30일 AI 사용량
+- 백업: 맥미니가 매일 새벽 3시에 iCloud Drive › WineDiaryBackup 으로 DB 스냅샷(30일)과 사진을 백업
 
 ## 개발 (Windows PC)
 
@@ -59,13 +61,17 @@ npm run icons   # 앱 아이콘 다시 만들기 (public/icons, apple-touch-icon
 ```bash
 bash ops/bootstrap-mac.sh            # 환경 점검 (아무것도 바꾸지 않음)
 bash ops/bootstrap-mac.sh --install  # 빠진 프로그램 설치 (uv, Node.js, ffmpeg, Python 3.12)
-bash ops/deploy.sh                   # 최신 코드 받기 → 빌드 → 서비스 재시작 → HTTPS 연결
+bash ops/deploy.sh                   # 최신 코드 받기 → 빌드 → 서비스·백업 예약 등록 → HTTPS 연결
+bash ops/backup.sh                   # 지금 백업 (평소에는 launchd가 매일 03:00에 실행)
+bash ops/restore-check.sh            # 최신 백업을 임시 폴더로 복원해 확인 (운영 데이터는 그대로)
 ```
 
 이 PC에서 배포: `ssh selee@selee-macmini 'bash ~/wine-diary/ops/deploy.sh'`
 
-- 서비스: launchd `local.winediary.server` (127.0.0.1:8000), 로그 `~/Library/Logs/wine-diary/server.log`
-- 데이터: `~/wine-diary-data/` (저장소 바깥)
+- 서비스: launchd `local.winediary.server` (127.0.0.1:8000), `local.winediary.backup` (매일 03:00)
+- 로그: `~/Library/Logs/wine-diary/server.log`, `backup.log`
+- 데이터: `~/wine-diary-data/` (저장소 바깥), 백업: iCloud Drive › `WineDiaryBackup`
+- 자세한 절차(복원 포함): [docs/RUNBOOK.md](docs/RUNBOOK.md)
 
 ## 비밀 정보 규칙
 

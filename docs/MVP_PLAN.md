@@ -209,6 +209,17 @@ wine-diary/
 
 **완료 기준:** 백업에서 DB와 사진을 다른 폴더로 복원해서 서버가 그 데이터로 정상 실행됩니다.
 
+**결과 (2026-11-08, `0.7.0-m7`)**
+- 백업 대상: **iCloud Drive** › `WineDiaryBackup` (사용자 결정). 아이폰 파일 앱에서도 보임
+- `ops/backup.sh`: SQLite 온라인 백업 → 무결성 검사 → `db/wine-날짜-시각.db`(30일 넘은 것은 지움) + 데이터 폴더 rsync → `files/`(지운 사진도 남김) + `backup-status.json`. API 키(`server/.env`)는 백업하지 않음
+- launchd `local.winediary.backup` 매일 03:00 (`deploy.sh`가 설치). launchd로 실행해도 macOS가 iCloud Drive 접근을 막지 않음을 확인(종료 코드 0)
+- 첫 백업: 기록 1개, 스냅샷 106KB, 파일 10MB
+- 상태 화면에 백업 카드(마지막 백업, 위치, 스냅샷 수, 실패·이틀 넘게 안 됨 경고). 서버는 맥미니 경로 대신 "iCloud Drive/WineDiaryBackup"만 알려 줌
+- 복원 점검 `ops/restore-check.sh`: 최신 백업을 임시 폴더로 복원 → 임시 서버(8020, 가짜 AI) → 기록 1/1개, 사진 1/1장(원본·썸네일 2/2) 열림 → **통과**, 임시 폴더 삭제 확인
+- `docs/RUNBOOK.md`: 배포, 상태 보기, 재시작, 백업, 복원 점검, 실제 복원(현재 데이터는 옮겨 두기), 새 맥으로 옮기기, 자주 생기는 문제
+- 고친 것: 맥미니에서 실행 중인 배포 스크립트가 `git pull`로 바뀌어도 예전 스크립트로 끝까지 돌던 문제 → 바뀌었으면 새 스크립트로 다시 실행
+- **M7 완료**
+
 ## 5. 테스트 방법
 - **서버:** pytest. 가짜 구현을 쓰므로 AI나 Whisper 없이도 돌아감
 - **웹:** Vitest(별점 계산, 업로드 대기열 로직) + PC 브라우저에서 화면 확인. `localhost`는 HTTPS 없이도 카메라와 마이크를 쓸 수 있음

@@ -43,7 +43,13 @@ if [ "$PULL" = "1" ]; then
     git status --short --untracked-files=no >&2
     exit 1
   fi
+  before="$(git rev-parse HEAD)"
   GIT_TERMINAL_PROMPT=0 git pull --ff-only </dev/null
+  # 지금 실행 중인 것은 받기 전의 스크립트다. 배포 스크립트가 바뀌었으면 새 것으로 다시 실행한다
+  if ! git diff --quiet "$before" HEAD -- ops/deploy.sh; then
+    echo "배포 스크립트가 바뀌어 새 스크립트로 다시 실행합니다."
+    exec bash "$REPO_DIR/ops/deploy.sh" --no-pull
+  fi
 fi
 git log --oneline -1
 

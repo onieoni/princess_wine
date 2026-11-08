@@ -273,6 +273,40 @@ export type AiUsage = {
   total_est_usd: number | null;
 };
 
+/** 통계 (3단계 M13) */
+export type StatsPeriod = "all" | "year" | "3m";
+export type StatGroup = { key: string; label: string; count: number; avg_rating: number | null };
+export type StatMonth = { month: string; count: number; avg_rating: number | null };
+export type StatBand = { band: PriceBand; count: number; avg_rating: number | null };
+export type ValueWine = {
+  wine: WineBrief;
+  count: number;
+  avg_rating: number;
+  price_krw: number | null;
+  price_band: PriceBand | null;
+  price_source: "cellar" | "band" | null;
+};
+export type Stats = {
+  period: StatsPeriod;
+  since: string | null;
+  generated_at: string;
+  tastings: number;
+  no_wine: number;
+  rated: number;
+  avg_rating: number | null;
+  wines: number;
+  repurchase_yes: number;
+  repurchase_answered: number;
+  months: StatMonth[];
+  types: StatGroup[];
+  countries: StatGroup[];
+  grapes: StatGroup[];
+  taste: Record<TasteField, number | null> & { count: number };
+  price_bands: StatBand[];
+  price_unknown: number;
+  value: ValueWine[];
+};
+
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
@@ -376,6 +410,9 @@ export const parseOrderText = (text: string) => request<ImportPreview>("/api/cel
 export const searchTastings = (params: URLSearchParams) => request<SearchPage>(`/api/search?${params}`);
 export const getFacets = () => request<Facets>("/api/facets");
 export const similarWines = (id: string) => request<WineCandidate[]>(`/api/wines/${id}/similar`);
+// 폰의 시간대(UTC보다 몇 분 빠른지)로 월별·기간을 나눈다
+export const getStats = (period: StatsPeriod) =>
+  request<Stats>(`/api/stats?period=${period}&tz_offset=${-new Date().getTimezoneOffset()}`);
 
 /** 매장에서 찾아보기: 사진으로 라벨을 읽고 내 기록과 맞춰 본다. 서버는 아무것도 저장하지 않는다. */
 export function lookupPhoto(blob: Blob) {

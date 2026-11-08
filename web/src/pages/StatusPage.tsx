@@ -1,5 +1,6 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router";
 import { errorMessage, getAiUsage, getHealth, type AiUsage, type Health } from "../api";
 import EnvCard from "../EnvCard";
 import { db, type OutboxEntry } from "../lib/db";
@@ -134,6 +135,7 @@ const KIND_LABELS: Record<string, string> = {
 const USD_TO_KRW = 1400;
 
 export default function StatusPage() {
+  const navigate = useNavigate();
   const [health, setHealth] = useState<Health | null>(null);
   const [usage, setUsage] = useState<AiUsage | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -146,7 +148,14 @@ export default function StatusPage() {
   return (
     <main className="app">
       <header className="top">
-        <h1>상태</h1>
+        <button
+          type="button"
+          className="back text-button"
+          onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/stats"))}
+        >
+          ‹ 뒤로
+        </button>
+        <span className="muted">상태 · 동기화 · 백업</span>
       </header>
 
       <SyncCard />

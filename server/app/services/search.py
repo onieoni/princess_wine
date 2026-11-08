@@ -135,9 +135,19 @@ def _has_hangul(text: str) -> bool:
     return any("가" <= ch <= "힣" for ch in text)
 
 
-def _group(values: list[str], korean_key_label: bool = False) -> list[Facet]:
-    """표기가 달라도 같은 값은 묶고(France = 프랑스), 보여 줄 이름은 한국어 표기를 먼저 고른다.
+def pick_label(key: str, names: Counter[str], korean_key_label: bool = False) -> str:
+    """같은 값의 여러 표기 중 보여 줄 이름: 한국어 표기를 먼저, 없으면 가장 많이 쓴 표기.
     korean_key_label: 한국어 표기가 없어도 기준 글자가 한국어면 그것을 이름으로 쓴다 (국가: France → 프랑스)."""
+    hangul = [n for n, _ in names.most_common() if _has_hangul(n)]
+    if hangul:
+        return hangul[0]
+    if korean_key_label and _has_hangul(key):
+        return key
+    return names.most_common(1)[0][0]
+
+
+def _group(values: list[str], korean_key_label: bool = False) -> list[Facet]:
+    """표기가 달라도 같은 값은 묶는다(France = 프랑스)."""
     groups: dict[str, Counter[str]] = {}
     for value in values:
         key = canon(value)
@@ -145,13 +155,7 @@ def _group(values: list[str], korean_key_label: bool = False) -> list[Facet]:
             groups.setdefault(key, Counter())[value.strip()] += 1
     facets = []
     for key, names in groups.items():
-        hangul = [n for n, _ in names.most_common() if _has_hangul(n)]
-        if hangul:
-            label = hangul[0]
-        elif korean_key_label and _has_hangul(key):
-            label = key
-        else:
-            label = names.most_common(1)[0][0]
+        label = pick_label(key, names, korean_key_label)
         facets.append(Facet(key=key, label=label, count=sum(names.values())))
     facets.sort(key=lambda f: (-f.count, f.label))
     return facets

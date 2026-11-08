@@ -357,3 +357,62 @@ class ImportPreview(BaseModel):
     ordered_on: date | None
     redacted: int  # 개인정보라서 지우거나 가린 곳 수
     items: list[ImportItemOut]
+
+
+# --- 통계 (3단계 M13) ---
+class StatGroup(BaseModel):
+    key: str  # 검색 필터 값 (종류는 red 등, 국가·품종은 표기를 묶은 기준 글자)
+    label: str
+    count: int  # 기록 수
+    avg_rating: float | None
+
+
+class StatMonth(BaseModel):
+    month: str  # "2026-11" (폰의 시간대 기준)
+    count: int
+    avg_rating: float | None
+
+
+class StatBand(BaseModel):
+    band: PriceBand
+    count: int
+    avg_rating: float | None
+
+
+class TasteAvg(BaseModel):
+    sweetness: float | None
+    acidity: float | None
+    tannin: float | None
+    body: float | None
+    finish: float | None
+    count: int  # 맛 수치가 하나라도 있는 기록 수
+
+
+class ValueWineOut(BaseModel):
+    wine: WineBrief
+    count: int
+    avg_rating: float
+    price_krw: int | None  # 셀러 병당 가격 (평균, 100원 단위)
+    price_band: PriceBand | None  # 셀러 가격이 없을 때 기록에 적은 가격대
+    price_source: Literal["cellar", "band"] | None
+
+
+class StatsOut(BaseModel):
+    period: Literal["all", "year", "3m"]
+    since: date | None  # 기간 시작일 (폰의 시간대 기준, 전체면 없음)
+    generated_at: UTCDateTime
+    tastings: int  # 와인이 연결된 기록 수 (= 마신 병수)
+    no_wine: int  # 와인 정보가 없어 뺀 기록 수
+    rated: int
+    avg_rating: float | None
+    wines: int  # 마신 와인 가짓수
+    repurchase_yes: int
+    repurchase_answered: int
+    months: list[StatMonth]
+    types: list[StatGroup]
+    countries: list[StatGroup]
+    grapes: list[StatGroup]
+    taste: TasteAvg
+    price_bands: list[StatBand]
+    price_unknown: int  # 가격을 알 수 없는 기록 수
+    value: list[ValueWineOut]  # 별점 있는 와인, 병당 가격이 낮은 순 (가격 없는 것은 맨 뒤)

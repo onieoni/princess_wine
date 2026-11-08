@@ -1316,27 +1316,31 @@ button.small {
   aspect-ratio: 1;
 }
 
-.rating-chart {
+.rating-chart,
+.month-chart {
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-.rating-chart h3 {
+.rating-chart h3,
+.month-chart h3 {
   margin: 0;
   font-size: 0.9rem;
   color: var(--muted);
 }
 
-.rating-chart svg {
+.rating-chart svg,
+.month-chart svg {
   display: block;
   max-width: 100%;
   touch-action: pan-y;
   outline: none;
 }
 
-.rating-chart svg:focus-visible {
+.rating-chart svg:focus-visible,
+.month-chart svg:focus-visible {
   box-shadow: 0 0 0 2px var(--accent);
   border-radius: 8px;
 }
@@ -1478,4 +1482,170 @@ button.small {
   border-radius: 12px;
   background: color-mix(in srgb, var(--accent) 8%, transparent);
   font-size: 0.9rem;
+}
+
+/* 분석 (3단계 M13) */
+.period-toggle {
+  align-self: flex-start;
+}
+
+.stat-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.stat-tile {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stat-label,
+.stat-sub {
+  color: var(--muted);
+  font-size: 0.78rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stat-value {
+  font-size: 1.45rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-bar {
+  fill: var(--chart);
+  transition: opacity 0.15s;
+}
+
+.chart-bar.dim {
+  opacity: 0.4;
+}
+
+.chart-hover-band {
+  fill: color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+.chart-table summary {
+  color: var(--muted);
+  font-size: 0.85rem;
+  cursor: pointer;
+  padding: 4px 0;
+}
+
+.hbar-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hbar-group h3 {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.hbars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hbar {
+  display: grid;
+  grid-template-columns: minmax(0, 6.5em) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0; /* 누르는 칸은 막대보다 넓게 */
+  color: var(--text);
+  text-decoration: none;
+  font-size: 0.9rem;
+}
+
+.hbar-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hbar-track {
+  display: block;
+  height: 12px;
+}
+
+.hbar-fill {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  background: var(--chart);
+  border-radius: 0 4px 4px 0; /* 바닥(왼쪽)은 각지게, 끝만 둥글게 */
+}
+
+.hbar-value {
+  color: var(--muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.value-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.value-row {
+  display: grid;
+  grid-template-columns: 1.4em minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.value-rank {
+  color: var(--muted);
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.value-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.value-name b,
+.value-name small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.value-price {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.value-price small {
+  font-weight: 400;
+  font-size: 0.72rem;
 }

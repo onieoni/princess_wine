@@ -85,8 +85,13 @@ curl -fsS "http://127.0.0.1:$PORT/api/health"
 echo
 
 step "HTTPS 연결 (tailscale serve)"
-"$TS" serve --bg "$PORT" >/dev/null
-"$TS" serve status
+if "$TS" status >/dev/null 2>&1; then
+  "$TS" serve --bg "$PORT" >/dev/null
+  "$TS" serve status
+else
+  # serve 설정은 Tailscale에 저장되어 있어, Tailscale을 다시 켜면 그대로 살아난다
+  echo "주의: 맥미니의 Tailscale이 꺼져 있어 이 단계를 건너뜁니다. 폰에서 접속하려면 Tailscale을 켜 주세요."
+fi
 
 echo
 echo "배포 완료. 로그: $LOG_DIR/server.log"

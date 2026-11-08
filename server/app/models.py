@@ -1,0 +1,132 @@
+"""DB 테이블 정의. 바꾸면 Alembic 마이그레이션을 새로 만든다 (server/migrations)."""
+
+from datetime import datetime
+
+from sqlalchemy import JSON, CheckConstraint, Column, Index
+from sqlmodel import Field, SQLModel
+
+from .timeutil import utc_now
+
+# 제약 조건 이름을 일정하게 만들어 마이그레이션에서 다루기 쉽게 한다
+SQLModel.metadata.naming_convention = {
+    "ix": "ix_%(column_0_label)s",
+    "uq": "uq_%(table_name)s_%(column_0_name)s",
+    "ck": "ck_%(table_name)s_%(constraint_name)s",
+    "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+    "pk": "pk_%(table_name)s",
+}
+
+WINE_TYPES = ("red", "white", "rose", "sparkling", "dessert", "fortified")
+TASTING_STATUSES = ("draft", "complete")
+REPURCHASE_VALUES = ("yes", "maybe", "no")
+PHOTO_KINDS = ("label", "bottle", "other")
+JOB_KINDS = ("label", "transcribe", "structure")
+JOB_STATUSES = ("queued", "running", "done", "failed")
+TASTE_LEVEL_FIELDS = ("sweetness", "acidity", "tannin", "body", "finish")
+
+
+def _in(column: str, values: tuple[str, ...], nullable: bool = False) -> str:
+    listed = ", ".join(f"'{v}'" for v in values)
+    expr = f"{column} IN ({listed})"
+    return f"{column} IS NULL OR {expr}" if nullable else expr
+
+
+class Wine(SQLModel, table=True):
+    __tablename__ = "wine"  # type: ignore[assignment]
+    __table_args__ = (CheckConstraint(_in("type", WINE_TYPES, nullable=True), name="type"),)
+
+    id: str = Field(primary_key=True, max_length=36)
+    name: str | None = None
+    producer: str | None = None
+    vintage: int | None = None  # None = 논빈티지(NV) 또는 모름
+    country: str | None = None
+    region: str | None = None
+    grapes: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    type: str | None = None
+    abv: float | None = None
+    # 생산자·이름·빈티지를 정규화한 값. 같은 와인을 찾는 데 쓴다.
+    match_key: str | None = Field(default=None, index=True)
+    cover_photo_id: str | None = None
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+
+class Tasting(SQLModel, table=True):
+    __tablename__ = "tasting"  # type: ignore[assignment]
+    __table_args__ = (
+        CheckConstraint(_in("status", TASTING_STATUSES), name="status"),
+        CheckConstraint(
+            "rating IS NULL OR (rating >= 0.5 AND rating <= 5.0 AND rating * 2 = CAST(rating * 2 AS INTEGER))",
+            name="rating",
+        ),
+        CheckConstraint(_in("repurchase", REPURCHASE_VALUES, nullable=True), name="repurchase"),
+        *(CheckConstraint(f"{f} IS NULL OR {f} BETWEEN 1 AND 5", name=f) for f in TASTE_LEVEL_FIELDS),
+    )
+
+    id: str = Field(primary_key=True, max_length=36)  # 폰이 만든 UUID
+    wine_id: str | None = Field(default=None, foreign_key="wine.id", index=True)
+    status: str = "draft"
+    tasted_at: datetime = Field(default_factory=utc_now, index=True)
+    rating: float | None = None
+    repurchase: str | None = None
+    sweetness: int | None = None
+    acidity: int | None = None
+    tannin: int | None = None
+    body: int | None = None
+    finish: int | None = None
+    aromas: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    food_pairing: str | None = None
+    summary: str | None = None
+    transcript: str | None = None  # 이 기록의 모든 녹음을 합친 받아쓰기
+    # 사용자가 직접 입력한 항목. AI 정리가 이 항목은 덮어쓰지 않는다.
+    user_edited: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+
+class Photo(SQLModel, table=True):
+    __tablename__ = "photo"  # type: ignore[assignment]
+    __table_args__ = (CheckConstraint(_in("kind", PHOTO_KINDS), name="kind"),)
+
+    id: str = Field(primary_key=True, max_length=36)
+    tasting_id: str = Field(foreign_key="tasting.id", index=True)
+    kind: str = "label"
+    path: str  # media 폴더 기준 상대 경로
+    thumb_path: str
+    width: int
+    height: int
+    bytes: int
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+class VoiceMemo(SQLModel, table=True):
+    __tablename__ = "voice_memo"  # type: ignore[assignment]
+
+    id: str = Field(primary_key=True, max_length=36)
+    tasting_id: str = Field(foreign_key="tasting.id", index=True)
+    audio_path: str  # 원본 녹음, media 폴더 기준 상대 경로
+    format: str
+    bytes: int
+    duration_sec: float | None = None
+    transcript: str | None = None
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+class Job(SQLModel, table=True):
+    __tablename__ = "job"  # type: ignore[assignment]
+    __table_args__ = (
+        CheckConstraint(_in("kind", JOB_KINDS), name="kind"),
+        CheckConstraint(_in("status", JOB_STATUSES), name="status"),
+        Index("ix_job_status_next_run_at", "status", "next_run_at"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    kind: str
+    target_id: str = Field(index=True)  # label: photo.id, transcribe: voice_memo.id, structure: tasting.id
+    status: str = "queued"
+    attempts: int = 0
+    max_attempts: int = 5
+    next_run_at: datetime = Field(default_factory=utc_now)
+    last_error: str | None = None
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)

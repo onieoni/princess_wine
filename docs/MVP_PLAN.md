@@ -63,15 +63,19 @@ wine-diary/
 
 | 메서드·경로 | 용도 |
 |---|---|
-| `GET /api/health` | 서버, DB, Whisper 상태 |
-| `PUT /api/tastings/{id}` | 시음 기록 생성·수정 (별점, 재구매 의향, 맛 항목, 상태) |
-| `GET /api/tastings?status=draft\|complete&cursor=` | 타임라인, 작성 중 목록 |
-| `GET /api/tastings/{id}` | 상세 + 진행 중인 작업 상태 |
-| `PUT /api/photos/{id}` | 라벨 사진 업로드 → 라벨 인식 작업 등록 |
-| `PUT /api/voice/{id}` | 녹음 업로드 → 받아쓰기 → 맛 평가 정리 작업 등록 |
+| `GET /api/health` | 서버, DB, ffmpeg 상태, 처리 가능한 작업 종류, 작업 수 |
+| `PUT /api/tastings/{id}` | 시음 기록 생성·수정. **보낸 항목만** 바뀜 (없으면 새로 만듦) |
+| `GET /api/tastings?status=draft\|complete&cursor=&limit=` | 타임라인, 작성 중 목록 (최신순, cursor로 다음 페이지) |
+| `GET /api/tastings/{id}` | 상세 + 사진, 녹음, 작업 상태 |
+| `PUT /api/photos/{id}` (form: `tasting_id`, `kind`, `file`) | 사진 업로드 → 라벨이면 라벨 인식 작업 등록 |
+| `PUT /api/voice/{id}` (form: `tasting_id`, `file`) | 녹음 업로드 → 받아쓰기 작업 등록 → 끝나면 맛 평가 정리 작업 |
 | `GET /api/wines/{id}` | 와인 정보 + 시음 기록 |
 | `PATCH /api/wines/{id}` | 와인 정보 수정 |
-| `GET /media/...` | 사진, 썸네일 |
+| `GET /media/{photos\|thumbs\|voice}/...` | 사진, 썸네일, 녹음 파일 |
+| `GET /api/docs` | API 문서 (자동 생성) |
+
+- ID는 모두 폰이 만든 UUID입니다. 같은 ID로 다시 보내면 처음 결과를 돌려주므로 재전송해도 안전합니다.
+- 사진이나 녹음이 기록보다 먼저 올라오면 '작성 중' 기록을 자동으로 만듭니다.
 
 ## 4. 마일스톤
 
@@ -98,6 +102,11 @@ wine-diary/
 
 **완료 기준:** **아이폰과 안드로이드의 홈 화면 앱에서** 카메라와 마이크가 동작하고 파일이 맥미니에 도착합니다. 아이폰 웹앱의 마이크 권한 동작을 여기서 확인하고, 문제가 있으면 이 단계에서 방향을 바꿉니다.
 
+**결과 (2026-11-08, 아이폰):** 홈 화면 앱의 환경 점검 6개 항목이 모두 정상이고, 사진과 녹음이 맥미니에 도착함. 아이폰 기준 M1 완료. 안드로이드는 보류.
+- 사진: 아이폰이 JPEG로 변환해서 보냄(HEIC 아님). 4032×3024, 약 1.7MB → M4에서 폰에서 긴 변 2,048px로 줄여 올리기
+- 녹음: MP4(`ftypiso5`), AAC, 48kHz 모노, 약 200kbps. ffmpeg로 16kHz 모노 WAV 변환 성공 → M3 Whisper 입력 경로 확인됨
+- 서버는 형식을 파일 내용으로 판별하므로, 아이폰 녹음은 `m4a`가 아니라 `mp4`로 분류됨 (처리에는 문제없음)
+
 ### M2. 서버 데이터·파일 처리
 - SQLModel 모델과 Alembic 첫 마이그레이션 (wines, tastings, photos, voice_memos, jobs)
 - 사진 처리: HEIC 변환, EXIF 제거, 2,048px 본 이미지 + 400px 썸네일
@@ -106,6 +115,12 @@ wine-diary/
 - pytest: 평점 0.5 단위 제약, 같은 PUT 반복 시 중복 없음, 사진 처리, 작업 재시도
 
 **완료 기준:** 테스트가 통과하고, curl로 기록 생성·사진 업로드·조회가 됩니다.
+
+**구현 메모 (2026-11-08)**
+- AI는 아직 가짜(fake) 구현으로 연결해 전체 흐름(라벨 → 와인 연결, 녹음 → 받아쓰기 → 맛 평가 정리)을 테스트합니다.
+- 맥미니처럼 `AI_PROVIDER=openai`, `TRANSCRIBER=mlx`로 설정된 곳에서는 M3 전까지 해당 작업이 **실패하지 않고 대기열에서 기다립니다**. M3를 배포하면 그때 자동으로 처리됩니다.
+- AI 정리는 사용자가 직접 고친 항목(`user_edited`)을 덮어쓰지 않습니다. 별점과 재구매 의향은 비어 있을 때만 제안값으로 채웁니다.
+- 서버를 시작할 때 DB 마이그레이션이 자동으로 적용됩니다. M1 검증용 업로드(`/api/test-upload`)는 M4에서 기록 화면으로 바꿀 때 지웁니다.
 
 ### M3. AI 연결
 - 받아쓰기: mlx-whisper `large-v3-turbo`, 한국어, 와인 용어 힌트. 처음 실행할 때 모델(약 1.5GB)을 내려받음

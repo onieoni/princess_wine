@@ -8,6 +8,10 @@ dependencies = [
   "uvicorn[standard]>=0.30",
   "python-multipart>=0.0.9",
   "pydantic-settings>=2.4",
+  "sqlmodel>=0.0.22",
+  "alembic>=1.14",
+  "pillow>=11",
+  "pillow-heif>=0.20",
 ]
 
 [dependency-groups]

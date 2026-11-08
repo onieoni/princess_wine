@@ -23,9 +23,31 @@ class Settings(BaseSettings):
     # 업로드 한 건의 최대 크기
     max_upload_mb: int = 25
 
+    # AI 제공자: openai | claude | fake,  받아쓰기: mlx | fake
+    # 실제 제공자는 M3에서 연결한다. 연결되지 않은 작업은 대기열에서 기다린다.
+    ai_provider: str = "fake"
+    transcriber: str = "fake"
+
+    # 백그라운드 작업 (라벨 인식, 받아쓰기, 맛 평가 정리)
+    worker_enabled: bool = True
+    job_poll_seconds: float = 2.0
+    job_max_attempts: int = 5
+
     @property
     def data_path(self) -> Path:
         return self.data_dir.expanduser()
+
+    @property
+    def media_path(self) -> Path:
+        return self.data_path / "media"
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_path / "wine.db"
+
+    @property
+    def db_url(self) -> str:
+        return f"sqlite:///{self.db_path.as_posix()}"
 
     @property
     def max_upload_bytes(self) -> int:

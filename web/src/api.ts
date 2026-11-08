@@ -19,6 +19,15 @@ export type Health = {
   ai_problems?: string[];
   job_handlers?: string[];
   jobs?: Record<string, number>;
+  /** 마지막 백업 결과 (ops/backup.sh). 한 번도 안 했으면 null */
+  backup?: {
+    ok: boolean;
+    at: string | null;
+    last_ok_at: string | null;
+    message: string | null;
+    snapshots: number;
+    location: string | null;
+  } | null;
 };
 
 export type WineBrief = {

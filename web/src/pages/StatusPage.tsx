@@ -21,6 +21,36 @@ function formatDateTime(ms: number): string {
   return new Date(ms).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** 맥미니가 매일 새벽 3시에 iCloud Drive로 하는 백업의 마지막 결과 */
+function BackupCard({ backup }: { backup: NonNullable<Health["backup"]> | null }) {
+  const lastOk = backup?.last_ok_at ? Date.parse(backup.last_ok_at) : null;
+  const stale = lastOk !== null && Date.now() - lastOk > 2 * DAY_MS;
+  return (
+    <section className="card">
+      <h2>백업</h2>
+      {!backup ? (
+        <p className="muted">아직 백업한 적이 없어요. 맥미니가 매일 새벽 3시에 백업해요.</p>
+      ) : (
+        <>
+          <dl className="facts">
+            <dt>마지막 백업</dt>
+            <dd>{lastOk !== null ? formatDateTime(lastOk) : "성공한 적 없음"}</dd>
+            <dt>위치</dt>
+            <dd>{backup.location ?? "–"}</dd>
+            <dt>보관</dt>
+            <dd>DB 스냅샷 {backup.snapshots}개 (30일)</dd>
+          </dl>
+          {!backup.ok && <p className="error">마지막 백업이 실패했어요. {backup.message}</p>}
+          {backup.ok && stale && <p className="error">이틀 넘게 백업이 안 됐어요. 맥미니가 켜져 있는지 확인해 주세요.</p>}
+          {backup.ok && !stale && backup.message && <p className="muted small-text">{backup.message}</p>}
+        </>
+      )}
+    </section>
+  );
+}
+
 /** 폰에 쌓인 변경과 연결 상태. 서버가 거절한 것은 다시 보내거나 버릴 수 있다. */
 function SyncCard() {
   const sync = useSyncState();
@@ -116,6 +146,7 @@ export default function StatusPage() {
       </header>
 
       <SyncCard />
+      {health && <BackupCard backup={health.backup ?? null} />}
       <EnvCard />
 
       {error && <p className="error">{error}</p>}

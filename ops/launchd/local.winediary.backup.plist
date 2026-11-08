@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  와인일기 백업 (macOS launchd 사용자 에이전트) 템플릿.
+  ops/deploy.sh 가 __REPO_DIR__, __LOG_DIR__ 를 채워 ~/Library/LaunchAgents/ 에 설치한다.
+  매일 새벽 3시에 ops/backup.sh 를 실행한다. 그 시각에 맥미니가 잠들어 있었으면 깨어난 뒤 실행된다.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>local.winediary.backup</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__REPO_DIR__/ops/backup.sh</string>
+  </array>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>3</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+
+  <key>RunAtLoad</key>
+  <false/>
+
+  <key>StandardOutPath</key>
+  <string>__LOG_DIR__/backup.log</string>
+  <key>StandardErrorPath</key>
+  <string>__LOG_DIR__/backup.log</string>
+</dict>
+</plist>

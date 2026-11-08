@@ -10,6 +10,24 @@ def test_health(client):
     assert body["web_built"] is False
     assert body["job_handlers"] == ["label", "structure", "transcribe"]
     assert body["jobs"] == {}
+    assert body["backup"] is None  # 아직 백업한 적 없음
+
+
+def test_health_shows_backup_status_without_full_path(client, settings):
+    status = settings.data_path / "backup-status.json"
+    status.write_text(
+        '{"ok": false, "at": "2026-11-09T03:00:05Z", "last_ok_at": "2026-11-08T03:00:04Z", '
+        '"message": "\'DB 스냅샷\' 단계에서 실패했어요.", "snapshot": "", "snapshots": 3, '
+        '"dest": "/Users/someone/Library/Mobile Documents/com~apple~CloudDocs/WineDiaryBackup"}',
+        encoding="utf-8",
+    )
+    backup = client.get("/api/health").json()["backup"]
+    assert backup == {
+        "ok": False, "at": "2026-11-09T03:00:05Z", "last_ok_at": "2026-11-08T03:00:04Z",
+        "message": "'DB 스냅샷' 단계에서 실패했어요.", "snapshots": 3, "location": "iCloud Drive/WineDiaryBackup",
+    }
+    status.write_text("{깨진 파일", encoding="utf-8")
+    assert client.get("/api/health").json()["backup"]["ok"] is False
 
 
 def test_health_without_ai_providers_has_no_handlers(settings):

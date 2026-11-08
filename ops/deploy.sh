@@ -22,9 +22,8 @@ done
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 LABEL="local.winediary.server"
+BACKUP_LABEL="local.winediary.backup"
 PORT=8000
-PLIST_SRC="$REPO_DIR/ops/launchd/$LABEL.plist"
-PLIST_DST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG_DIR="$HOME/Library/Logs/wine-diary"
 TS="/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 command -v tailscale >/dev/null 2>&1 && TS="tailscale"
@@ -54,21 +53,32 @@ step "서버 의존성 (uv sync)"
 step "웹앱 빌드"
 (cd web && npm ci --no-audit --no-fund </dev/null && npm run -s build </dev/null)
 
-step "서비스 등록·재시작 (launchd)"
-mkdir -p "$LOG_DIR" "$HOME/Library/LaunchAgents"
-sed -e "s|__REPO_DIR__|$REPO_DIR|g" -e "s|__LOG_DIR__|$LOG_DIR|g" -e "s|__PORT__|$PORT|g" \
-  "$PLIST_SRC" > "$PLIST_DST.tmp"
-mv "$PLIST_DST.tmp" "$PLIST_DST"
 domain="gui/$(id -u)"
-if launchctl print "$domain/$LABEL" >/dev/null 2>&1; then
-  launchctl bootout "$domain/$LABEL" 2>/dev/null || true
-  # 이전 서비스가 완전히 내려갈 때까지 잠시 기다린다
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
-    launchctl print "$domain/$LABEL" >/dev/null 2>&1 || break
-    sleep 0.5
-  done
-fi
-launchctl bootstrap "$domain" "$PLIST_DST"
+
+# launchd 템플릿(ops/launchd/라벨.plist)을 채워 설치하고 다시 불러온다
+install_agent() {
+  local label="$1" dst="$HOME/Library/LaunchAgents/$1.plist"
+  mkdir -p "$LOG_DIR" "$HOME/Library/LaunchAgents"
+  sed -e "s|__REPO_DIR__|$REPO_DIR|g" -e "s|__LOG_DIR__|$LOG_DIR|g" -e "s|__PORT__|$PORT|g" \
+    "$REPO_DIR/ops/launchd/$label.plist" > "$dst.tmp"
+  mv "$dst.tmp" "$dst"
+  if launchctl print "$domain/$label" >/dev/null 2>&1; then
+    launchctl bootout "$domain/$label" 2>/dev/null || true
+    # 이전 것이 완전히 내려갈 때까지 잠시 기다린다
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      launchctl print "$domain/$label" >/dev/null 2>&1 || break
+      sleep 0.5
+    done
+  fi
+  launchctl bootstrap "$domain" "$dst"
+}
+
+step "서비스 등록·재시작 (launchd)"
+install_agent "$LABEL"
+
+step "백업 예약 (launchd, 매일 03:00 → iCloud Drive/WineDiaryBackup)"
+install_agent "$BACKUP_LABEL"
+echo "지금 백업하려면: launchctl kickstart $domain/$BACKUP_LABEL"
 
 step "상태 확인"
 ok=0

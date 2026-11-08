@@ -1,3 +1,9 @@
+// 맥미니 서버 API. 응답 형식은 server/app/schemas.py 와 맞춘다.
+
+export type Repurchase = "yes" | "maybe" | "no";
+export type WineType = "red" | "white" | "rose" | "sparkling" | "dessert" | "fortified";
+export type TasteField = "sweetness" | "acidity" | "tannin" | "body" | "finish";
+
 export type Health = {
   status: string;
   version: string;
@@ -5,10 +11,193 @@ export type Health = {
   data_dir_writable: boolean;
   ffmpeg: boolean;
   web_built: boolean;
+  ai_provider?: string;
+  ai_model?: string | null;
+  transcriber?: string;
+  transcriber_model?: string | null;
+  ai_problems?: string[];
+  job_handlers?: string[];
+  jobs?: Record<string, number>;
 };
 
-export type UploadKind = "photo" | "audio";
+export type WineBrief = {
+  id: string;
+  name: string | null;
+  producer: string | null;
+  vintage: number | null;
+  type: WineType | null;
+};
 
+export type Job = {
+  id: number;
+  kind: "label" | "transcribe" | "structure";
+  target_id: string;
+  status: "queued" | "running" | "done" | "failed";
+  attempts: number;
+  last_error: string | null;
+};
+
+export type Photo = {
+  id: string;
+  tasting_id: string;
+  kind: "label" | "bottle" | "other";
+  url: string;
+  thumb_url: string;
+  width: number;
+  height: number;
+  bytes: number;
+  created_at: string;
+};
+
+export type TastingSummary = {
+  id: string;
+  status: "draft" | "complete";
+  tasted_at: string;
+  rating: number | null;
+  repurchase: Repurchase | null;
+  summary: string | null;
+  wine: WineBrief | null;
+  thumb_url: string | null;
+  pending_jobs: number;
+};
+
+export type TastingDetail = TastingSummary & Record<TasteField, number | null> & {
+  aromas: string[];
+  food_pairing: string | null;
+  note: string | null;
+  transcript: string | null;
+  user_edited: string[];
+  photos: Photo[];
+  jobs: Job[];
+  created_at: string;
+  updated_at: string;
+};
+
+export type TastingPage = { items: TastingSummary[]; next_cursor: string | null };
+
+export type Wine = {
+  id: string;
+  name: string | null;
+  producer: string | null;
+  vintage: number | null;
+  country: string | null;
+  region: string | null;
+  grapes: string[];
+  type: WineType | null;
+  abv: number | null;
+  cover_thumb_url: string | null;
+  tastings: TastingSummary[];
+  created_at: string;
+  updated_at: string;
+};
+
+export type TastingPatch = Partial<
+  Record<TasteField, number | null> & {
+    wine_id: string | null;
+    status: "draft" | "complete";
+    tasted_at: string;
+    rating: number | null;
+    repurchase: Repurchase | null;
+    aromas: string[];
+    food_pairing: string | null;
+    summary: string | null;
+    note: string | null;
+  }
+>;
+
+export type WinePatch = Partial<{
+  name: string | null;
+  producer: string | null;
+  vintage: number | null;
+  country: string | null;
+  region: string | null;
+  grapes: string[];
+  type: WineType | null;
+  abv: number | null;
+}>;
+
+export type AiUsage = {
+  days: number;
+  items: {
+    kind: string;
+    provider: string;
+    model: string;
+    calls: number;
+    failed: number;
+    input_tokens: number;
+    output_tokens: number;
+    avg_seconds: number;
+    est_usd: number | null;
+  }[];
+  total_est_usd: number | null;
+};
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+function detailMessage(data: unknown): string | null {
+  const detail = (data as { detail?: unknown } | null)?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail) && detail.length > 0) {
+    const first = detail[0] as { msg?: unknown };
+    if (typeof first?.msg === "string") return `입력값 오류: ${first.msg}`;
+  }
+  return null;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, { cache: "no-store", ...init });
+  } catch {
+    throw new ApiError("맥미니에 연결할 수 없어요. Tailscale이 켜져 있는지 확인해 주세요.", 0);
+  }
+  if (res.status === 204) return undefined as T;
+  const data: unknown = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(detailMessage(data) ?? `서버 오류 (HTTP ${res.status})`, res.status);
+  return data as T;
+}
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+export const getHealth = () => request<Health>("/api/health");
+export const getAiUsage = (days = 30) => request<AiUsage>(`/api/ai-usage?days=${days}`);
+
+export function listTastings(params: { status?: "draft" | "complete"; cursor?: string | null; limit?: number }) {
+  const q = new URLSearchParams();
+  if (params.status) q.set("status", params.status);
+  if (params.cursor) q.set("cursor", params.cursor);
+  q.set("limit", String(params.limit ?? 20));
+  return request<TastingPage>(`/api/tastings?${q}`);
+}
+
+export const getTasting = (id: string) => request<TastingDetail>(`/api/tastings/${id}`);
+export const putTasting = (id: string, patch: TastingPatch) => request<TastingDetail>(`/api/tastings/${id}`, json("PUT", patch));
+export const deleteTasting = (id: string) => request<void>(`/api/tastings/${id}`, { method: "DELETE" });
+export const restructure = (id: string) => request<TastingDetail>(`/api/tastings/${id}/structure`, { method: "POST" });
+export const retryJobs = (id: string) => request<TastingDetail>(`/api/tastings/${id}/retry`, { method: "POST" });
+
+export function uploadPhoto(photoId: string, tastingId: string, blob: Blob, kind: Photo["kind"] = "label") {
+  const form = new FormData();
+  form.append("tasting_id", tastingId);
+  form.append("kind", kind);
+  form.append("file", blob, "photo.jpg");
+  return request<Photo>(`/api/photos/${photoId}`, { method: "PUT", body: form });
+}
+
+export const getWine = (id: string) => request<Wine>(`/api/wines/${id}`);
+export const putWine = (id: string, patch: WinePatch) => request<Wine>(`/api/wines/${id}`, json("PUT", patch));
+export const patchWine = (id: string, patch: WinePatch) => request<Wine>(`/api/wines/${id}`, json("PATCH", patch));
+
+// --- M1 검증 화면용 (삭제 승인 후 함께 지움) ---
+export type UploadKind = "photo" | "audio";
 export type UploadResult = {
   kind: UploadKind;
   received_bytes: number;
@@ -19,25 +208,14 @@ export type UploadResult = {
   saved_as: string;
 };
 
-export async function getHealth(): Promise<Health> {
-  const res = await fetch("/api/health", { cache: "no-store" });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return (await res.json()) as Health;
-}
-
 export async function testUpload(kind: UploadKind, blob: Blob, filename: string): Promise<UploadResult> {
   const form = new FormData();
   form.append("kind", kind);
   form.append("file", blob, filename);
-  const res = await fetch("/api/test-upload", { method: "POST", body: form });
-  const data: unknown = await res.json().catch(() => null);
-  if (!res.ok) {
-    const detail = (data as { detail?: unknown } | null)?.detail;
-    throw new Error(typeof detail === "string" ? detail : `HTTP ${res.status}`);
-  }
-  return data as UploadResult;
+  return request<UploadResult>("/api/test-upload", { method: "POST", body: form });
 }
 
+// --- 공통 ---
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
@@ -47,3 +225,41 @@ export function formatBytes(n: number): string {
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
+
+export const newId = () => crypto.randomUUID();
+
+export const WINE_TYPE_LABELS: Record<WineType, string> = {
+  red: "레드",
+  white: "화이트",
+  rose: "로제",
+  sparkling: "스파클링",
+  dessert: "디저트",
+  fortified: "주정강화",
+};
+
+export const REPURCHASE_LABELS: Record<Repurchase, string> = {
+  yes: "또 살래요",
+  maybe: "글쎄요",
+  no: "안 살래요",
+};
+
+export function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric" });
+}
+
+export function wineTitle(wine: WineBrief | null): string {
+  return wine?.name || wine?.producer || "와인 정보 없음";
+}
+
+export function wineSubtitle(wine: WineBrief | null): string {
+  if (!wine) return "";
+  return [wine.producer !== wine.name ? wine.producer : null, wine.vintage ?? (wine.name ? "NV" : null)]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export function latestJob(jobs: Job[], kind: Job["kind"]): Job | undefined {
+  return [...jobs].reverse().find((j) => j.kind === kind);
+}
+
+export const isPending = (job?: Job) => job?.status === "queued" || job?.status === "running";

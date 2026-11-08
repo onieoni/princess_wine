@@ -1,20 +1,17 @@
-import AudioTest from "./AudioTest";
-import EnvCard from "./EnvCard";
-import PhotoTest from "./PhotoTest";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router";
+import Home from "./pages/Home";
+import StatusPage from "./pages/StatusPage";
+import TastingPage from "./pages/TastingPage";
 
 export default function App() {
   return (
-    <main className="app">
-      <header className="top">
-        <h1>🍷 와인일기</h1>
-        <p className="muted">M1 · 폰 기능 검증</p>
-      </header>
-      <EnvCard />
-      <PhotoTest />
-      <AudioTest />
-      <footer className="muted small">
-        보낸 파일은 맥미니 <code>~/wine-diary-data/m1-test/</code>에 저장됩니다.
-      </footer>
-    </main>
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/t/:id" element={<TastingPage />} />
+        <Route path="/status" element={<StatusPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
   );
 }

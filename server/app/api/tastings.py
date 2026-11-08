@@ -8,13 +8,13 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from sqlalchemy import and_, or_
 from sqlmodel import Session, col, select
 
-from ..models import Tasting, Wine
+from ..models import Job, Photo, Tasting, VoiceMemo, Wine
 from ..schemas import TastingDetail, TastingIn, TastingPage
 from ..services.jobs import enqueue
 from ..services.pipeline import AI_TASTING_FIELDS, clean_tags, structuring_text
 from ..timeutil import to_utc, utc_now
 from .deps import SessionDep, SettingsDep, wake_worker
-from .serialize import tasting_detail, tasting_summary
+from .serialize import related_ids, tasting_detail, tasting_summary
 
 router = APIRouter(prefix="/api/tastings", tags=["tastings"])
 
@@ -128,3 +128,74 @@ def upsert_tasting(
         wake_worker(request)
     response.status_code = 201 if created else 200
     return tasting_detail(session, tasting)
+
+
+def _get_tasting(session: Session, tasting_id: UUID) -> Tasting:
+    tasting = session.get(Tasting, str(tasting_id))
+    if tasting is None:
+        raise HTTPException(404, "없는 기록입니다")
+    return tasting
+
+
+@router.post("/{tasting_id}/structure", response_model=TastingDetail)
+def restructure(tasting_id: UUID, request: Request, session: SessionDep, settings: SettingsDep) -> TastingDetail:
+    """맛 메모·받아쓰기로 AI 정리를 다시 한다 ('다시 정리' 버튼)."""
+    tasting = _get_tasting(session, tasting_id)
+    if not structuring_text(tasting):
+        raise HTTPException(400, "정리할 맛 메모가 없습니다")
+    enqueue(session, "structure", tasting.id, max_attempts=settings.job_max_attempts)
+    session.commit()
+    wake_worker(request)
+    return tasting_detail(session, tasting)
+
+
+@router.post("/{tasting_id}/retry", response_model=TastingDetail)
+def retry_failed(tasting_id: UUID, request: Request, session: SessionDep, settings: SettingsDep) -> TastingDetail:
+    """이 기록에서 실패한 작업(라벨 인식, 받아쓰기, 정리)을 다시 시도한다."""
+    tasting = _get_tasting(session, tasting_id)
+    failed = session.exec(
+        select(Job).where(col(Job.target_id).in_(related_ids(session, tasting.id)), Job.status == "failed")
+    ).all()
+    for job in failed:
+        enqueue(session, job.kind, job.target_id, max_attempts=settings.job_max_attempts)
+    session.commit()
+    if failed:
+        wake_worker(request)
+    return tasting_detail(session, tasting)
+
+
+@router.delete("/{tasting_id}", status_code=204)
+def delete_tasting(tasting_id: UUID, session: SessionDep, settings: SettingsDep) -> Response:
+    """기록과 그 사진·녹음 파일을 지운다. 와인 정보는 다른 기록이나 셀러에서 쓸 수 있어 남긴다."""
+    tasting = _get_tasting(session, tasting_id)
+    photos = session.exec(select(Photo).where(Photo.tasting_id == tasting.id)).all()
+    voices = session.exec(select(VoiceMemo).where(VoiceMemo.tasting_id == tasting.id)).all()
+    photo_ids = {p.id for p in photos}
+    targets = [tasting.id, *photo_ids, *(v.id for v in voices)]
+
+    for job in session.exec(select(Job).where(col(Job.target_id).in_(targets))).all():
+        session.delete(job)
+
+    if tasting.wine_id:
+        wine = session.get(Wine, tasting.wine_id)
+        if wine is not None and wine.cover_photo_id in photo_ids:
+            # 같은 와인의 다른 기록에 라벨 사진이 있으면 그걸 대표 사진으로
+            other = session.exec(
+                select(Photo)
+                .join(Tasting, col(Photo.tasting_id) == col(Tasting.id))
+                .where(Tasting.wine_id == wine.id, Photo.tasting_id != tasting.id, Photo.kind == "label")
+                .order_by(col(Photo.created_at))
+            ).first()
+            wine.cover_photo_id = other.id if other else None
+
+    files = [settings.media_path / rel for p in photos for rel in (p.path, p.thumb_path)]
+    files += [settings.media_path / v.audio_path for v in voices]
+    for row in (*photos, *voices):
+        session.delete(row)
+    session.flush()
+    session.delete(tasting)
+    session.commit()
+
+    for path in files:  # DB에서 지운 뒤 파일 정리 (실패해도 기록 삭제는 유지)
+        path.unlink(missing_ok=True)
+    return Response(status_code=204)

@@ -43,7 +43,7 @@ def _tasting_voices(session: Session, tasting_id: str) -> list[VoiceMemo]:
     ).all())
 
 
-def _related_ids(session: Session, tasting_id: str) -> list[str]:
+def related_ids(session: Session, tasting_id: str) -> list[str]:
     photo_ids = session.exec(select(Photo.id).where(Photo.tasting_id == tasting_id)).all()
     voice_ids = session.exec(select(VoiceMemo.id).where(VoiceMemo.tasting_id == tasting_id)).all()
     return [tasting_id, *photo_ids, *voice_ids]
@@ -65,7 +65,7 @@ def tasting_summary(session: Session, tasting: Tasting) -> TastingSummary:
     wine = session.get(Wine, tasting.wine_id) if tasting.wine_id else None
     pending = session.exec(
         select(func.count()).select_from(Job).where(
-            col(Job.target_id).in_(_related_ids(session, tasting.id)), col(Job.status).in_(ACTIVE_STATUSES)
+            col(Job.target_id).in_(related_ids(session, tasting.id)), col(Job.status).in_(ACTIVE_STATUSES)
         )
     ).one()
     return TastingSummary(
@@ -78,7 +78,7 @@ def tasting_summary(session: Session, tasting: Tasting) -> TastingSummary:
 def tasting_detail(session: Session, tasting: Tasting) -> TastingDetail:
     summary = tasting_summary(session, tasting)
     jobs = session.exec(
-        select(Job).where(col(Job.target_id).in_(_related_ids(session, tasting.id))).order_by(col(Job.id))
+        select(Job).where(col(Job.target_id).in_(related_ids(session, tasting.id))).order_by(col(Job.id))
     ).all()
     return TastingDetail(
         **summary.model_dump(),

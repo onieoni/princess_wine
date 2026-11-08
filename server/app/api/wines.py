@@ -1,6 +1,7 @@
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
+from sqlmodel import Session, select
 
 from ..models import Wine
 from ..schemas import WineOut, WinePatch
@@ -12,21 +13,14 @@ from .serialize import wine_out
 router = APIRouter(prefix="/api/wines", tags=["wines"])
 
 
-def _get_wine(session: SessionDep, wine_id: UUID) -> Wine:
+def _get_wine(session: Session, wine_id: UUID) -> Wine:
     wine = session.get(Wine, str(wine_id))
     if wine is None:
         raise HTTPException(404, "없는 와인입니다")
     return wine
 
 
-@router.get("/{wine_id}", response_model=WineOut)
-def get_wine(wine_id: UUID, session: SessionDep) -> WineOut:
-    return wine_out(session, _get_wine(session, wine_id))
-
-
-@router.patch("/{wine_id}", response_model=WineOut)
-def patch_wine(wine_id: UUID, body: WinePatch, session: SessionDep) -> WineOut:
-    wine = _get_wine(session, wine_id)
+def _apply(wine: Wine, body: WinePatch) -> None:
     for name in body.model_fields_set:
         value = getattr(body, name)
         if name == "grapes":
@@ -34,6 +28,46 @@ def patch_wine(wine_id: UUID, body: WinePatch, session: SessionDep) -> WineOut:
         setattr(wine, name, value)
     wine.match_key = match_key(wine.producer, wine.name, wine.vintage)
     wine.updated_at = utc_now()
+
+
+@router.get("/{wine_id}", response_model=WineOut)
+def get_wine(wine_id: UUID, session: SessionDep) -> WineOut:
+    return wine_out(session, _get_wine(session, wine_id))
+
+
+@router.put("/{wine_id}", response_model=WineOut, status_code=201)
+def put_wine(wine_id: UUID, body: WinePatch, session: SessionDep, response: Response) -> WineOut:
+    """와인 직접 입력 (라벨을 못 읽었거나 사진이 없을 때).
+    이미 있는 ID면 고치고, 생산자·이름·빈티지가 같은 와인이 이미 있으면 그 와인을 돌려준다
+    (이때 돌려준 id가 요청한 id와 다를 수 있으니, 폰은 응답의 id를 써야 한다)."""
+    wine = session.get(Wine, str(wine_id))
+    if wine is not None:
+        _apply(wine, body)
+        session.commit()
+        session.refresh(wine)
+        response.status_code = 200
+        return wine_out(session, wine)
+
+    if not body.name:
+        raise HTTPException(422, "와인 이름이 필요합니다")
+    key = match_key(body.producer, body.name, body.vintage)
+    existing = session.exec(select(Wine).where(Wine.match_key == key)).first() if key else None
+    if existing is not None:
+        response.status_code = 200
+        return wine_out(session, existing)
+
+    wine = Wine(id=str(wine_id))
+    _apply(wine, body)
+    session.add(wine)
+    session.commit()
+    session.refresh(wine)
+    return wine_out(session, wine)
+
+
+@router.patch("/{wine_id}", response_model=WineOut)
+def patch_wine(wine_id: UUID, body: WinePatch, session: SessionDep) -> WineOut:
+    wine = _get_wine(session, wine_id)
+    _apply(wine, body)
     session.commit()
     session.refresh(wine)
     return wine_out(session, wine)

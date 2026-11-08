@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { formatDate, wineSubtitle, wineTitle, type TastingSummary } from "../api";
+import { PRICE_BAND_LABELS, formatDate, wineSubtitle, wineTitle, type TastingSummary } from "../api";
 import StarRating from "./StarRating";
 
 export default function TastingRow({ tasting }: { tasting: TastingSummary }) {
@@ -19,6 +19,7 @@ export default function TastingRow({ tasting }: { tasting: TastingSummary }) {
         <span className="row-meta">
           {tasting.rating !== null ? <StarRating value={tasting.rating} size="sm" /> : <span className="muted">별점 없음</span>}
           <span className="muted">{formatDate(tasting.tasted_at)}</span>
+          {tasting.price_band && <span className="muted">{PRICE_BAND_LABELS[tasting.price_band]}</span>}
         </span>
       </span>
       {tasting.pending_jobs > 0 && <span className="badge busy">정리 중…</span>}

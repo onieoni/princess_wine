@@ -19,6 +19,8 @@ SQLModel.metadata.naming_convention = {
 WINE_TYPES = ("red", "white", "rose", "sparkling", "dessert", "fortified")
 TASTING_STATUSES = ("draft", "complete")
 REPURCHASE_VALUES = ("yes", "maybe", "no")
+# 1만원 미만, 1~2만원대, 3~4만원대, 5~9만원대, 10만원 이상
+PRICE_BANDS = ("under_10k", "10k_30k", "30k_50k", "50k_100k", "over_100k")
 PHOTO_KINDS = ("label", "bottle", "other")
 JOB_KINDS = ("label", "transcribe", "structure")
 JOB_STATUSES = ("queued", "running", "done", "failed")
@@ -60,6 +62,7 @@ class Tasting(SQLModel, table=True):
             name="rating",
         ),
         CheckConstraint(_in("repurchase", REPURCHASE_VALUES, nullable=True), name="repurchase"),
+        CheckConstraint(_in("price_band", PRICE_BANDS, nullable=True), name="price_band"),
         *(CheckConstraint(f"{f} IS NULL OR {f} BETWEEN 1 AND 5", name=f) for f in TASTE_LEVEL_FIELDS),
     )
 
@@ -69,6 +72,7 @@ class Tasting(SQLModel, table=True):
     tasted_at: datetime = Field(default_factory=utc_now, index=True)
     rating: float | None = None
     repurchase: str | None = None
+    price_band: str | None = None  # 이번 병의 가격대 (PRICE_BANDS)
     sweetness: int | None = None
     acidity: int | None = None
     tannin: int | None = None

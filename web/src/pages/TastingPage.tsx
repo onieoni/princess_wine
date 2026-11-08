@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import {
+  PRICE_BAND_LABELS,
   REPURCHASE_LABELS,
   WINE_TYPE_LABELS,
   deleteTasting,
@@ -14,6 +15,7 @@ import {
   restructure,
   retryJobs,
   uploadPhoto,
+  type PriceBand,
   type Repurchase,
   type TasteField,
   type TastingDetail,
@@ -100,6 +102,26 @@ export default function TastingPage() {
 
       <NoteSection detail={data} save={save} onRestructure={() => run(() => restructure(id))} onRetry={() => run(() => retryJobs(id))} />
       <TasteSection detail={data} save={save} />
+
+      <section className="card">
+        <h2>가격대</h2>
+        <div className="choice">
+          {(Object.keys(PRICE_BAND_LABELS) as PriceBand[]).map((key) => (
+            <button
+              key={key}
+              type="button"
+              className={data.price_band === key ? "selected" : ""}
+              aria-pressed={data.price_band === key}
+              onClick={() => void save({ price_band: data.price_band === key ? null : key })}
+            >
+              {PRICE_BAND_LABELS[key]}
+            </button>
+          ))}
+        </div>
+        {data.price_band !== null && !data.user_edited.includes("price_band") && (
+          <p className="muted">✨ 메모에서 읽은 가격대예요. 다르면 고쳐 주세요.</p>
+        )}
+      </section>
 
       <section className="card">
         <h2>또 살까요?</h2>
@@ -464,7 +486,7 @@ function NoteSection({
         maxLength={2000}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
-        placeholder="향, 맛, 같이 먹은 음식, 점수, 또 살지… 자유롭게 적어 주세요."
+        placeholder="향, 맛, 같이 먹은 음식, 점수, 산 가격, 또 살지… 자유롭게 적어 주세요."
       />
       <p className="muted small-text">⌨️ 키보드의 🎤 버튼을 누르면 말로 입력할 수 있어요.</p>
       <button type="button" className="primary" disabled={!dirty || !draft.trim()} onClick={() => void save({ note: draft.trim() })}>

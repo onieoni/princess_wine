@@ -70,7 +70,7 @@ def tasting_summary(session: Session, tasting: Tasting) -> TastingSummary:
     ).one()
     return TastingSummary(
         id=tasting.id, status=tasting.status, tasted_at=tasting.tasted_at, rating=tasting.rating,
-        repurchase=tasting.repurchase, summary=tasting.summary, wine=wine_brief(wine),
+        repurchase=tasting.repurchase, price_band=tasting.price_band, summary=tasting.summary, wine=wine_brief(wine),
         thumb_url=_thumb_url(session, tasting.id, wine), pending_jobs=pending,
     )
 

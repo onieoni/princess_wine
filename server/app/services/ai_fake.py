@@ -48,5 +48,6 @@ class FakeStructurer(_Fake):
             summary="산도가 살아 있고 타닌이 부드러운 레드",
             rating_hint=4.5,
             repurchase_hint="yes",
+            price_band_hint="10k_30k",
         )
         return profile, self._call()

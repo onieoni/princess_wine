@@ -38,9 +38,10 @@ class TasteProfile:
     aromas: list[str] = field(default_factory=list)
     food_pairing: str | None = None
     summary: str | None = None
-    # 말 속에 별점·재구매 의향이 있으면 채운다 (사용자 확인용 제안)
+    # 말 속에 별점·재구매 의향·가격이 있으면 채운다 (사용자 확인용 제안)
     rating_hint: float | None = None
     repurchase_hint: str | None = None
+    price_band_hint: str | None = None
 
 
 @dataclass

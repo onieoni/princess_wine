@@ -319,8 +319,9 @@ code {
 
 .row-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   font-size: 0.82rem;
 }
 
@@ -636,7 +637,7 @@ textarea.note {
   border-radius: 999px;
 }
 
-/* 재구매 */
+/* 가격대·재구매 */
 .choice {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

@@ -1,6 +1,7 @@
 // 맥미니 서버 API. 응답 형식은 server/app/schemas.py 와 맞춘다.
 
 export type Repurchase = "yes" | "maybe" | "no";
+export type PriceBand = "under_10k" | "10k_30k" | "30k_50k" | "50k_100k" | "over_100k";
 export type WineType = "red" | "white" | "rose" | "sparkling" | "dessert" | "fortified";
 export type TasteField = "sweetness" | "acidity" | "tannin" | "body" | "finish";
 
@@ -55,6 +56,7 @@ export type TastingSummary = {
   tasted_at: string;
   rating: number | null;
   repurchase: Repurchase | null;
+  price_band: PriceBand | null;
   summary: string | null;
   wine: WineBrief | null;
   thumb_url: string | null;
@@ -98,6 +100,7 @@ export type TastingPatch = Partial<
     tasted_at: string;
     rating: number | null;
     repurchase: Repurchase | null;
+    price_band: PriceBand | null;
     aromas: string[];
     food_pairing: string | null;
     summary: string | null;
@@ -241,6 +244,15 @@ export const REPURCHASE_LABELS: Record<Repurchase, string> = {
   yes: "또 살래요",
   maybe: "글쎄요",
   no: "안 살래요",
+};
+
+// 화면에 보여 줄 순서대로 (싼 것부터)
+export const PRICE_BAND_LABELS: Record<PriceBand, string> = {
+  under_10k: "1만원 미만",
+  "10k_30k": "1~2만원대",
+  "30k_50k": "3~4만원대",
+  "50k_100k": "5~9만원대",
+  over_100k: "10만원 이상",
 };
 
 export function formatDate(iso: string): string {

@@ -11,6 +11,7 @@ UTCDateTime = Annotated[datetime, PlainSerializer(iso_utc, return_type=str)]
 Level = Annotated[int, Field(ge=1, le=5)]
 WineType = Literal["red", "white", "rose", "sparkling", "dessert", "fortified"]
 Repurchase = Literal["yes", "maybe", "no"]
+PriceBand = Literal["under_10k", "10k_30k", "30k_50k", "50k_100k", "over_100k"]
 TastingStatus = Literal["draft", "complete"]
 
 
@@ -40,6 +41,7 @@ class TastingIn(BaseModel):
     tasted_at: AwareDatetime | None = None
     rating: float | None = None
     repurchase: Repurchase | None = None
+    price_band: PriceBand | None = None
     sweetness: Level | None = None
     acidity: Level | None = None
     tannin: Level | None = None
@@ -127,6 +129,7 @@ class TastingSummary(BaseModel):
     tasted_at: UTCDateTime
     rating: float | None
     repurchase: str | None
+    price_band: str | None
     summary: str | None
     wine: WineBrief | None
     thumb_url: str | None

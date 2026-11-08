@@ -19,7 +19,7 @@ from .serialize import related_ids, tasting_detail, tasting_summary
 router = APIRouter(prefix="/api/tastings", tags=["tastings"])
 
 # 사용자가 직접 바꾸면 기록해 두고, 이후 AI 정리가 덮어쓰지 않게 하는 항목
-USER_TRACKED_FIELDS = {*AI_TASTING_FIELDS, "rating", "repurchase"}
+USER_TRACKED_FIELDS = {*AI_TASTING_FIELDS, "rating", "repurchase", "price_band"}
 NOT_NULLABLE_FIELDS = ("status", "tasted_at", "aromas")
 
 

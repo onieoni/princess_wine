@@ -100,7 +100,8 @@ def test_reasoning_effort_can_be_disabled(photo):
 
 def test_structure_sends_transcript_and_wine_context():
     out = TasteOut(sweetness=1, acidity=4, tannin=2, body=None, finish=4, aromas=["체리"],
-                   food_pairing="스테이크", summary="산도 좋은 레드", rating_hint=4.5, repurchase_hint="yes")
+                   food_pairing="스테이크", summary="산도 좋은 레드", rating_hint=4.5, repurchase_hint="yes",
+                   price_band_hint="10k_30k")
     provider, responses = provider_with(out)
     wine = LabelInfo(name="Margaux", producer="Château Margaux", vintage=2015, country="프랑스", grapes=["메를로"])
     profile, _ = provider.structure("  체리 향, 산도가 높아요. 4점 반  ", wine)
@@ -110,6 +111,7 @@ def test_structure_sends_transcript_and_wine_context():
     assert "체리 향, 산도가 높아요. 4점 반" in text
     assert responses.calls[0]["text_format"] is TasteOut
     assert (profile.acidity, profile.body, profile.rating_hint, profile.repurchase_hint) == (4, None, 4.5, "yes")
+    assert profile.price_band_hint == "10k_30k"
 
 
 def test_describe_wine():

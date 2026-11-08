@@ -50,6 +50,7 @@ def test_full_flow_photo_and_voice(client, runner):
     assert detail["summary"]
     assert detail["rating"] == 4.5  # 말 속 별점 제안
     assert detail["repurchase"] == "yes"
+    assert detail["price_band"] == "10k_30k"  # 말 속 가격 제안
     assert detail["user_edited"] == []
 
     wine = client.get(f"/api/wines/{detail['wine']['id']}").json()
@@ -59,13 +60,14 @@ def test_full_flow_photo_and_voice(client, runner):
 
 def test_user_edits_are_not_overwritten_by_ai(client, runner):
     tid = new_id()
-    client.put(f"/api/tastings/{tid}", json={"rating": 3.0, "acidity": 2, "aromas": ["자두"]})
+    client.put(f"/api/tastings/{tid}", json={"rating": 3.0, "acidity": 2, "aromas": ["자두"], "price_band": "30k_50k"})
     put_voice(client, tid)
     run_all(runner)
     detail = client.get(f"/api/tastings/{tid}").json()
     assert detail["rating"] == 3.0
     assert detail["acidity"] == 2
     assert detail["aromas"] == ["자두"]
+    assert detail["price_band"] == "30k_50k"
     assert detail["tannin"] == 2  # 직접 고치지 않은 항목은 AI가 채움
     assert detail["repurchase"] == "yes"
 

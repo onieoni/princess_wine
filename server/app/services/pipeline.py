@@ -15,7 +15,7 @@ from typing import TypeVar
 from sqlmodel import Session, col, select
 
 from ..config import Settings
-from ..models import REPURCHASE_VALUES, TASTE_LEVEL_FIELDS, WINE_TYPES, AiCall, Job, Photo, Tasting, VoiceMemo, Wine
+from ..models import PRICE_BANDS, REPURCHASE_VALUES, TASTE_LEVEL_FIELDS, WINE_TYPES, AiCall, Job, Photo, Tasting, VoiceMemo, Wine
 from ..timeutil import utc_now
 from .ai import CallInfo, LabelInfo, LabelReader, Providers, Structurer, TasteProfile, Transcriber
 from .jobs import Handler, enqueue
@@ -180,6 +180,8 @@ def apply_structure_result(tasting: Tasting, profile: TasteProfile) -> None:
         tasting.rating = rating
     if profile.repurchase_hint in REPURCHASE_VALUES and tasting.repurchase is None and "repurchase" not in edited:
         tasting.repurchase = profile.repurchase_hint
+    if profile.price_band_hint in PRICE_BANDS and tasting.price_band is None and "price_band" not in edited:
+        tasting.price_band = profile.price_band_hint
     tasting.updated_at = utc_now()
 
 

@@ -22,6 +22,16 @@ def test_put_creates_then_updates_only_sent_fields(client):
     assert set(body["user_edited"]) == {"rating", "repurchase", "acidity"}
 
 
+def test_price_band_is_saved_and_listed(client):
+    tid = new_id()
+    body = client.put(f"/api/tastings/{tid}", json={"price_band": "10k_30k"}).json()
+    assert body["price_band"] == "10k_30k"
+    assert body["user_edited"] == ["price_band"]
+    listed = client.get("/api/tastings").json()["items"]
+    assert [t["price_band"] for t in listed if t["id"] == tid] == ["10k_30k"]
+    assert client.put(f"/api/tastings/{tid}", json={"price_band": None}).json()["price_band"] is None
+
+
 def test_put_is_idempotent(client):
     tid = new_id()
     payload = {"rating": 3.5, "aromas": ["체리", " 체리 ", "오크"], "tasted_at": "2026-11-07T20:30:00+09:00"}
@@ -44,6 +54,7 @@ def test_taste_levels_and_enums_are_validated(client):
     assert client.put(f"/api/tastings/{new_id()}", json={"acidity": 0}).status_code == 422
     assert client.put(f"/api/tastings/{new_id()}", json={"tannin": 6}).status_code == 422
     assert client.put(f"/api/tastings/{new_id()}", json={"repurchase": "sure"}).status_code == 422
+    assert client.put(f"/api/tastings/{new_id()}", json={"price_band": "20000"}).status_code == 422
     assert client.put(f"/api/tastings/{new_id()}", json={"status": "done"}).status_code == 422
     assert client.put(f"/api/tastings/{new_id()}", json={"unknown": 1}).status_code == 422
     assert client.put(f"/api/tastings/{new_id()}", json={"tasted_at": "2026-11-07T20:30:00"}).status_code == 422

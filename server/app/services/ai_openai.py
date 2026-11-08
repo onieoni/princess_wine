@@ -43,6 +43,9 @@ STRUCTURE_INSTRUCTIONS = """\
 - summary: 사용자의 인상을 담은 한 줄 총평. 한국어 메모체, 40자 이내.
 - rating_hint: 사용자가 점수를 말했을 때만. 0.5~5.0, 0.5 단위 (예: 4점 반→4.5, 별 네 개→4.0).
 - repurchase_hint: 다시 사겠다면 yes, 글쎄·모르겠다면 maybe, 안 사겠다면 no. 말하지 않았으면 null.
+- price_band_hint: 산 가격을 말했을 때만. 1만원 미만 under_10k, 1~2만원대 10k_30k, 3~4만원대 30k_50k, \
+5~9만원대 50k_100k, 10만원 이상 over_100k (예: 2만 5천원→10k_30k, 3만원→30k_50k). \
+'가성비', '비싸다' 같은 말만으로는 추측하지 않고 null.
 """
 
 
@@ -69,6 +72,7 @@ class TasteOut(BaseModel):
     summary: str | None = Field(description="한 줄 총평, 40자 이내")
     rating_hint: float | None = Field(description="사용자가 말한 별점, 0.5 단위")
     repurchase_hint: Literal["yes", "maybe", "no"] | None
+    price_band_hint: Literal["under_10k", "10k_30k", "30k_50k", "50k_100k", "over_100k"] | None = Field(description="사용자가 말한 가격의 가격대")
 
 
 class AIResponseError(RuntimeError):
@@ -148,5 +152,6 @@ class OpenAIProvider:
             sweetness=out.sweetness, acidity=out.acidity, tannin=out.tannin, body=out.body,
             finish=out.finish, aromas=list(out.aromas), food_pairing=out.food_pairing,
             summary=out.summary, rating_hint=out.rating_hint, repurchase_hint=out.repurchase_hint,
+            price_band_hint=out.price_band_hint,
         )
         return profile, call

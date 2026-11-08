@@ -318,6 +318,9 @@ export type Insight = {
 };
 export type InsightsPage = { items: Insight[]; tastings: number; rated: number; min_rated: number; new_since: number };
 
+/** 내보내기 (3단계 M15) */
+export type ExportInfo = { tastings: number; wines: number; cellar: number; photos: number; photo_bytes: number };
+
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
@@ -421,6 +424,8 @@ export const parseOrderText = (text: string) => request<ImportPreview>("/api/cel
 export const searchTastings = (params: URLSearchParams) => request<SearchPage>(`/api/search?${params}`);
 export const getFacets = () => request<Facets>("/api/facets");
 export const similarWines = (id: string) => request<WineCandidate[]>(`/api/wines/${id}/similar`);
+export const getExportInfo = () => request<ExportInfo>("/api/export/info");
+export const exportUrl = (photos: boolean) => `/api/export.zip?photos=${photos}&tz_offset=${-new Date().getTimezoneOffset()}`;
 export const getInsights = () => request<InsightsPage>("/api/insights");
 export const runInsight = () => request<Insight>("/api/insights", { method: "POST" });
 // 폰의 시간대(UTC보다 몇 분 빠른지)로 월별·기간을 나눈다

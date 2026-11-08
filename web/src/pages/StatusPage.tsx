@@ -2,6 +2,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { errorMessage, getAiUsage, getHealth, type AiUsage, type Health } from "../api";
+import ExportCard from "../components/ExportCard";
 import EnvCard from "../EnvCard";
 import { db, type OutboxEntry } from "../lib/db";
 import { useSyncState } from "../lib/hooks";
@@ -161,6 +162,7 @@ export default function StatusPage() {
 
       <SyncCard />
       {health && <BackupCard backup={health.backup ?? null} />}
+      <ExportCard />
       <EnvCard />
 
       {error && <p className="error">{error}</p>}

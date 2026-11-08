@@ -29,11 +29,12 @@ wine-diary/
 
 ## 현재 상태
 
-**M4 — 기록 화면.** 앱 주소: https://selee-macmini.tail848bb5.ts.net (Tailscale 연결 필요)
+**M5 — 오프라인·동기화.** 앱 주소: https://selee-macmini.tail848bb5.ts.net (Tailscale 연결 필요)
 
 - 홈: 작성 중 / 기록 목록, **+** 로 라벨 찍어 새 기록 (사진 없이도 가능)
 - 기록 화면: 라벨 인식 → 와인 정보(수정·직접 입력), 별점(0.5 단위), 맛 메모 → AI 정리(수치·향·총평, 수정 가능), 가격대, 재구매 의향, 마신 날, 완료·삭제
-- 상태 화면(⚙︎): 환경 점검, 서버·AI 정보, 최근 30일 AI 사용량
+- 오프라인: 연결이 없어도 기록은 폰에 저장되고, 앱을 열거나 연결되면 자동으로 올라감
+- 상태 화면(⚙︎): 동기화(올릴 것, 마지막 동기화), 환경 점검, 서버·AI 정보, 최근 30일 AI 사용량
 
 ## 개발 (Windows PC)
 
@@ -48,6 +49,7 @@ uv run uvicorn app.main:app --port 8000
 cd web
 npm install
 npm run dev
+npm test        # 폰 저장소·업로드 대기열 테스트 (vitest)
 npm run icons   # 앱 아이콘 다시 만들기 (public/icons, apple-touch-icon.png)
 ```
 

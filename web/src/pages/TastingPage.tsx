@@ -1,20 +1,13 @@
+import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import {
   PRICE_BAND_LABELS,
   REPURCHASE_LABELS,
   WINE_TYPE_LABELS,
-  deleteTasting,
   errorMessage,
-  getWine,
   isPending,
   latestJob,
-  newId,
-  patchWine,
-  putWine,
-  restructure,
-  retryJobs,
-  uploadPhoto,
   type PriceBand,
   type Repurchase,
   type TasteField,
@@ -28,7 +21,11 @@ import AromaTags from "../components/AromaTags";
 import InlineText from "../components/InlineText";
 import StarRating from "../components/StarRating";
 import TasteBars from "../components/TasteBars";
+import { addPhoto, createWine, deleteTasting, editWine, requestRetry, requestStructure } from "../lib/actions";
+import { db, type OutboxEntry } from "../lib/db";
+import { useObjectUrl, useSyncState } from "../lib/hooks";
 import { shrinkImage } from "../lib/image";
+import { refreshWine } from "../lib/merge";
 import { useTasting } from "../lib/useTasting";
 
 type Save = (patch: TastingPatch) => Promise<boolean>;
@@ -36,33 +33,29 @@ type Save = (patch: TastingPatch) => Promise<boolean>;
 export default function TastingPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
-  const { data, setData, loadError, notFound, refresh, save, saving, saveError, setSaveError } = useTasting(id);
+  const { data, pending, gone, fetching, offline, loadError, save } = useTasting(id);
+  const [error, setError] = useState<string | null>(null);
 
-  if (notFound) {
-    return (
-      <main className="app">
-        <TopBar />
-        <p className="empty">없는 기록이에요.</p>
-      </main>
-    );
-  }
   if (!data) {
+    // 폰에 없고 서버에서도 받지 못한 기록
+    const message =
+      data === undefined || (fetching && !gone)
+        ? "불러오는 중…"
+        : gone
+          ? "없는 기록이에요."
+          : offline
+            ? "이 기록은 아직 폰에 없어요. 맥미니에 연결되면 불러올게요."
+            : (loadError ?? "불러오지 못했어요.");
     return (
       <main className="app">
         <TopBar />
-        {loadError ? <p className="error">{loadError}</p> : <p className="empty">불러오는 중…</p>}
+        <p className="empty">{message}</p>
       </main>
     );
   }
 
-  async function run(action: () => Promise<TastingDetail>) {
-    try {
-      setSaveError(null);
-      setData(await action());
-    } catch (err) {
-      setSaveError(errorMessage(err));
-    }
-  }
+  const live = pending.filter((e) => !e.failed);
+  const queuedPhoto = live.some((e) => e.op === "photo");
 
   async function complete() {
     if (await save({ status: "complete" })) navigate("/");
@@ -74,21 +67,22 @@ export default function TastingPage() {
       await deleteTasting(id);
       navigate("/");
     } catch (err) {
-      setSaveError(errorMessage(err));
+      setError(errorMessage(err));
     }
   }
 
   return (
     <main className="app">
-      <TopBar status={data.status} saving={saving} />
-      {saveError && (
+      <TopBar status={data.status} pending={pending} />
+      {error && (
         <p className="error" role="alert">
-          {saveError}
+          {error}
         </p>
       )}
+      {!data.full && offline && <p className="muted center">연결되면 이 기록의 전체 내용을 불러와요.</p>}
 
-      <PhotoSection detail={data} onUploaded={refresh} onError={setSaveError} />
-      <WineSection detail={data} save={save} onRetry={() => run(() => retryJobs(id))} onWineEdited={refresh} />
+      <PhotoSection detail={data} onError={setError} />
+      <WineSection detail={data} photoQueued={queuedPhoto} onRetry={() => void requestRetry(id)} />
 
       <section className="card">
         <h2>별점</h2>
@@ -100,7 +94,13 @@ export default function TastingPage() {
         )}
       </section>
 
-      <NoteSection detail={data} save={save} onRestructure={() => run(() => restructure(id))} onRetry={() => run(() => retryJobs(id))} />
+      <NoteSection
+        detail={data}
+        save={save}
+        noteQueued={live.some((e) => e.op === "tasting" && "note" in e.patch)}
+        onRestructure={() => void requestStructure(id)}
+        onRetry={() => void requestRetry(id)}
+      />
       <TasteSection detail={data} save={save} />
 
       <section className="card">
@@ -155,7 +155,7 @@ export default function TastingPage() {
 
       {data.status === "draft" ? (
         <div className="actions">
-          <button type="button" className="primary" disabled={data.rating === null || saving} onClick={() => void complete()}>
+          <button type="button" className="primary" disabled={data.rating === null} onClick={() => void complete()}>
             기록 완료
           </button>
           {data.rating === null && <p className="muted center">별점을 매기면 완료할 수 있어요.</p>}
@@ -171,14 +171,25 @@ export default function TastingPage() {
   );
 }
 
-function TopBar({ status, saving }: { status?: TastingDetail["status"]; saving?: boolean }) {
+function TopBar({ status, pending = [] }: { status?: TastingDetail["status"]; pending?: OutboxEntry[] }) {
+  const sync = useSyncState();
+  const failed = pending.some((e) => e.failed);
+  const queued = pending.some((e) => !e.failed);
   return (
     <header className="top">
       <Link to="/" className="back">
         ‹ 목록
       </Link>
       <span className="top-right">
-        {saving && <span className="muted">저장 중…</span>}
+        {failed ? (
+          <Link to="/status" className="sync-note warn">
+            ⚠︎ 못 올린 것 있음
+          </Link>
+        ) : (
+          queued && (
+            <span className="sync-note">{sync.reachable === false ? "📴 폰에 저장됨" : "올리는 중…"}</span>
+          )
+        )}
         {status === "draft" && <span className="badge">작성 중</span>}
       </span>
     </header>
@@ -186,31 +197,27 @@ function TopBar({ status, saving }: { status?: TastingDetail["status"]; saving?:
 }
 
 // --- 사진 ---
-function PhotoSection({
-  detail,
-  onUploaded,
-  onError,
-}: {
-  detail: TastingDetail;
-  onUploaded: () => Promise<void>;
-  onError: (message: string) => void;
-}) {
+function PhotoSection({ detail, onError }: { detail: TastingDetail; onError: (message: string) => void }) {
   const fileRef = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
+  const [preparing, setPreparing] = useState(false);
   const photo = detail.photos.find((p) => p.kind === "label") ?? detail.photos[0];
+  // 아직 서버에 올라가지 않은 사진은 폰에 있는 것을 보여 준다
+  const local = useLiveQuery(() => db.photos.where("tastingId").equals(detail.id).sortBy("createdAt"), [detail.id]);
+  const waiting = local?.[0];
+  const localUrl = useObjectUrl(waiting?.blob, waiting?.id);
+  const sync = useSyncState();
 
   async function onPick(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    setUploading(true);
+    setPreparing(true);
     try {
-      await uploadPhoto(newId(), detail.id, await shrinkImage(file), "label");
-      await onUploaded();
+      await addPhoto(detail.id, await shrinkImage(file), "label");
     } catch (err) {
       onError(errorMessage(err));
     } finally {
-      setUploading(false);
+      setPreparing(false);
     }
   }
 
@@ -220,9 +227,14 @@ function PhotoSection({
         <a href={photo.url} target="_blank" rel="noreferrer">
           <img src={photo.url} alt="라벨 사진" />
         </a>
+      ) : localUrl ? (
+        <figure className="photo-local">
+          <img src={localUrl} alt="라벨 사진" />
+          <figcaption>{sync.reachable === false ? "📴 연결되면 올라가요" : "올리는 중…"}</figcaption>
+        </figure>
       ) : (
-        <button type="button" className="photo-empty" disabled={uploading} onClick={() => fileRef.current?.click()}>
-          {uploading ? "올리는 중…" : "📷 라벨 사진 추가"}
+        <button type="button" className="photo-empty" disabled={preparing} onClick={() => fileRef.current?.click()}>
+          {preparing ? "사진을 준비하는 중…" : "📷 라벨 사진 추가"}
         </button>
       )}
       <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => void onPick(e)} />
@@ -233,32 +245,20 @@ function PhotoSection({
 // --- 와인 정보 ---
 function WineSection({
   detail,
-  save,
+  photoQueued,
   onRetry,
-  onWineEdited,
 }: {
   detail: TastingDetail;
-  save: Save;
+  photoQueued: boolean;
   onRetry: () => void;
-  onWineEdited: () => Promise<void>;
 }) {
   const labelJob = latestJob(detail.jobs, "label");
-  const [wine, setWine] = useState<Wine | null>(null);
   const [editing, setEditing] = useState(false);
   const brief = detail.wine;
+  const wine = useLiveQuery(async () => (brief ? ((await db.wines.get(brief.id)) ?? null) : null), [brief?.id]) ?? null;
 
   useEffect(() => {
-    if (!brief) {
-      setWine(null);
-      return;
-    }
-    let cancelled = false;
-    getWine(brief.id)
-      .then((w) => !cancelled && setWine(w))
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
+    if (brief) void refreshWine(brief.id).catch(() => undefined);
   }, [brief?.id, brief?.name, brief?.producer, brief?.vintage, brief?.type]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!brief && isPending(labelJob)) {
@@ -274,11 +274,13 @@ function WineSection({
 
   if (!brief || editing) {
     const message = !brief
-      ? labelJob?.status === "failed"
-        ? "라벨을 읽지 못했어요."
-        : labelJob?.status === "done"
-          ? "라벨에서 와인 정보를 찾지 못했어요. 직접 입력해 주세요."
-          : "와인 정보를 입력해 주세요."
+      ? photoQueued
+        ? "사진이 올라가면 라벨을 읽어요. 지금 직접 입력해도 돼요."
+        : labelJob?.status === "failed"
+          ? "라벨을 읽지 못했어요."
+          : labelJob?.status === "done"
+            ? "라벨에서 와인 정보를 찾지 못했어요. 직접 입력해 주세요."
+            : "와인 정보를 입력해 주세요."
       : null;
     return (
       <section className="card">
@@ -294,12 +296,10 @@ function WineSection({
           onCancel={editing ? () => setEditing(false) : undefined}
           onSubmit={async (patch) => {
             if (editing && wine) {
-              setWine(await patchWine(wine.id, patch));
+              await editWine(wine.id, patch);
               setEditing(false);
-              await onWineEdited();
             } else {
-              const created = await putWine(newId(), patch);
-              await save({ wine_id: created.id });
+              await createWine(detail.id, patch);
             }
           }}
         />
@@ -456,14 +456,17 @@ function WineForm({
 function NoteSection({
   detail,
   save,
+  noteQueued,
   onRestructure,
   onRetry,
 }: {
   detail: TastingDetail;
   save: Save;
+  noteQueued: boolean;
   onRestructure: () => void;
   onRetry: () => void;
 }) {
+  const sync = useSyncState();
   const serverNote = detail.note ?? "";
   const [draft, setDraft] = useState(serverNote);
   const lastServer = useRef(serverNote);
@@ -492,7 +495,12 @@ function NoteSection({
       <button type="button" className="primary" disabled={!dirty || !draft.trim()} onClick={() => void save({ note: draft.trim() })}>
         저장하고 AI로 정리
       </button>
-      {isPending(job) && (
+      {noteQueued && !dirty && (
+        <p className="muted">
+          {sync.reachable === false ? "📴 폰에 저장했어요. 맥미니에 연결되면 AI가 정리해요." : "메모를 올리는 중…"}
+        </p>
+      )}
+      {!noteQueued && isPending(job) && (
         <p className="loading">
           <span className="spinner" aria-hidden="true" /> AI가 정리하는 중…
         </p>

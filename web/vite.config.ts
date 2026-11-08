@@ -28,8 +28,21 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: "/index.html",
-        navigateFallbackDenylist: [/^\/api\//],
+        // 사진을 눌러 열 때도 앱 화면 대신 사진이 열리도록
+        navigateFallbackDenylist: [/^\/api\//, /^\/media\//],
         globPatterns: ["**/*.{js,css,html,png,svg,webmanifest}"],
+        runtimeCaching: [
+          {
+            // 사진·썸네일은 이름(UUID)이 바뀌지 않으므로 한 번 받으면 폰에 두고 쓴다 (오프라인에서도 보임)
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/media/"),
+            handler: "CacheFirst",
+            options: {
+              cacheName: "media",
+              expiration: { maxEntries: 400, maxAgeSeconds: 60 * 60 * 24 * 365 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+        ],
       },
     }),
   ],

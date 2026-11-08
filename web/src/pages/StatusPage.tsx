@@ -1,7 +1,97 @@
+import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { errorMessage, getAiUsage, getHealth, type AiUsage, type Health } from "../api";
 import EnvCard from "../EnvCard";
+import { db, type OutboxEntry } from "../lib/db";
+import { useSyncState } from "../lib/hooks";
+import { discardFailed, retryFailed, syncNow } from "../lib/sync";
+
+const OP_LABELS: Record<OutboxEntry["op"], string> = {
+  tasting: "기록 저장",
+  photo: "사진",
+  "wine-put": "와인 입력",
+  "wine-patch": "와인 수정",
+  delete: "기록 삭제",
+  structure: "다시 정리",
+  retry: "다시 시도",
+};
+
+function formatDateTime(ms: number): string {
+  return new Date(ms).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+/** 폰에 쌓인 변경과 연결 상태. 서버가 거절한 것은 다시 보내거나 버릴 수 있다. */
+function SyncCard() {
+  const sync = useSyncState();
+  const entries = useLiveQuery(() => db.outbox.orderBy("seq").toArray(), []) ?? [];
+  const photos = useLiveQuery(() => db.photos.toArray(), []) ?? [];
+  const [persisted, setPersisted] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    navigator.storage?.persisted?.().then(setPersisted, () => setPersisted(null));
+  }, []);
+
+  const queued = entries.filter((e) => !e.failed);
+  const failed = entries.filter((e) => e.failed);
+  const photoMb = photos.reduce((sum, p) => sum + p.blob.size, 0) / 1024 / 1024;
+
+  return (
+    <section className="card">
+      <h2>동기화</h2>
+      <dl className="facts">
+        <dt>연결</dt>
+        <dd>{sync.reachable === null ? "확인 중…" : sync.reachable ? "맥미니와 연결됨" : "연결 안 됨 (폰에 저장 중)"}</dd>
+        <dt>올릴 것</dt>
+        <dd>
+          {queued.length}개
+          {photos.length > 0 && ` · 사진 ${photos.length}장 (${photoMb.toFixed(1)}MB)`}
+        </dd>
+        <dt>마지막 동기화</dt>
+        <dd>{sync.lastSyncAt ? formatDateTime(sync.lastSyncAt) : "아직 없음"}</dd>
+        {persisted !== null && (
+          <>
+            <dt>폰 저장소</dt>
+            <dd>{persisted ? "지워지지 않게 보호됨" : "공간이 부족하면 지워질 수 있음"}</dd>
+          </>
+        )}
+      </dl>
+      {sync.reachable === false && sync.lastError && <p className="muted small-text">{sync.lastError}</p>}
+      <button type="button" className="secondary" disabled={sync.syncing} onClick={() => void syncNow({ resetBackoff: true })}>
+        {sync.syncing ? "보내는 중…" : "지금 보내기"}
+      </button>
+
+      {failed.length > 0 && (
+        <div className="failed-list">
+          <p className="error">서버가 받지 않은 변경 {failed.length}개</p>
+          {failed.map((e) => (
+            <div key={e.seq} className="failed-item">
+              <span>
+                <b>{OP_LABELS[e.op]}</b>
+                <br />
+                <small className="muted">{e.failed}</small>
+              </span>
+              <span className="failed-actions">
+                <button type="button" className="text-button" onClick={() => void retryFailed(e.seq!)}>
+                  다시 보내기
+                </button>
+                <button
+                  type="button"
+                  className="text-button danger-text"
+                  onClick={() => {
+                    if (window.confirm("이 변경을 버릴까요? 폰에서 지워지고 되돌릴 수 없어요.")) void discardFailed(e.seq!);
+                  }}
+                >
+                  버리기
+                </button>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
 
 const KIND_LABELS: Record<string, string> = { label: "라벨 인식", structure: "맛 정리", transcribe: "받아쓰기" };
 const USD_TO_KRW = 1400;
@@ -25,6 +115,7 @@ export default function StatusPage() {
         <span className="muted">상태</span>
       </header>
 
+      <SyncCard />
       <EnvCard />
 
       {error && <p className="error">{error}</p>}

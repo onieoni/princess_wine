@@ -1,0 +1,106 @@
+// 화면에서 하는 일. 모두 먼저 폰에 저장하고 대기열에 넣은 뒤 바로 돌아온다 (연결이 없어도 됨).
+import { newId, type Photo, type TastingPatch, type Wine, type WinePatch } from "../api";
+import { db } from "./db";
+import { applyPatch, briefFor, emptyTasting, rememberDeleted, toBrief } from "./merge";
+import { enqueue, inflightSeq, kick } from "./sync";
+
+async function addPhotoTx(tastingId: string, blob: Blob, kind: Photo["kind"]) {
+  const id = newId();
+  await db.photos.put({ id, tastingId, kind, blob, createdAt: Date.now() });
+  await enqueue({ op: "photo", id }, tastingId);
+}
+
+/** 새 기록 (사진이 있으면 함께). 마신 시각은 폰에서 만든 시각으로 남긴다. */
+export async function createTasting(id: string, photo: Blob | null): Promise<void> {
+  const now = new Date().toISOString();
+  await db.transaction("rw", [db.tastings, db.outbox, db.photos], async () => {
+    await db.tastings.put(emptyTasting(id, now));
+    await enqueue({ op: "tasting", id, patch: { tasted_at: now } }, id);
+    if (photo) await addPhotoTx(id, photo, "label");
+  });
+  kick();
+}
+
+export async function saveTasting(id: string, patch: TastingPatch): Promise<void> {
+  await db.transaction("rw", [db.tastings, db.outbox, db.wines], async () => {
+    const rec = await db.tastings.get(id);
+    if (!rec) return;
+    const wine = "wine_id" in patch ? await briefFor(patch.wine_id) : undefined;
+    await db.tastings.put(applyPatch(rec, patch, wine));
+    await enqueue({ op: "tasting", id, patch }, id);
+  });
+  kick();
+}
+
+export async function addPhoto(tastingId: string, blob: Blob, kind: Photo["kind"] = "label"): Promise<void> {
+  await db.transaction("rw", [db.photos, db.outbox], () => addPhotoTx(tastingId, blob, kind));
+  kick();
+}
+
+/** 와인 직접 입력. 서버에 같은 와인이 이미 있으면 올라갈 때 그 와인으로 바뀐다. */
+export async function createWine(tastingId: string, patch: WinePatch): Promise<void> {
+  const now = new Date().toISOString();
+  const wine: Wine = {
+    id: newId(),
+    name: patch.name ?? null,
+    producer: patch.producer ?? null,
+    vintage: patch.vintage ?? null,
+    country: patch.country ?? null,
+    region: patch.region ?? null,
+    grapes: patch.grapes ?? [],
+    type: patch.type ?? null,
+    abv: patch.abv ?? null,
+    cover_thumb_url: null,
+    tastings: [],
+    created_at: now,
+    updated_at: now,
+  };
+  await db.transaction("rw", [db.wines, db.tastings, db.outbox], async () => {
+    await db.wines.put(wine);
+    await enqueue({ op: "wine-put", id: wine.id, patch }, tastingId);
+    const rec = await db.tastings.get(tastingId);
+    if (rec) await db.tastings.put(applyPatch(rec, { wine_id: wine.id }, toBrief(wine)));
+    await enqueue({ op: "tasting", id: tastingId, patch: { wine_id: wine.id } }, tastingId);
+  });
+  kick();
+}
+
+export async function editWine(wineId: string, patch: WinePatch): Promise<void> {
+  await db.transaction("rw", [db.wines, db.tastings, db.outbox], async () => {
+    const wine = await db.wines.get(wineId);
+    if (!wine) return;
+    const next = { ...wine, ...patch, updated_at: new Date().toISOString() } as Wine;
+    await db.wines.put(next);
+    const linked = await db.tastings.filter((t) => t.wine?.id === wineId).toArray();
+    for (const t of linked) await db.tastings.put({ ...t, wine: toBrief(next) });
+    await enqueue({ op: "wine-patch", id: wineId, patch }, null);
+  });
+  kick();
+}
+
+/** 기록 삭제. 서버에 올라간 적이 없으면 폰에서만 지운다. */
+export async function deleteTasting(id: string): Promise<void> {
+  rememberDeleted(id);
+  await db.transaction("rw", [db.tastings, db.outbox, db.photos], async () => {
+    const rec = await db.tastings.get(id);
+    const entries = await db.outbox.where("tastingId").equals(id).toArray();
+    const sending = entries.some((e) => e.seq === inflightSeq());
+    const reached = rec?.synced || sending || entries.some((e) => e.tries > 0);
+    const removable = entries.filter((e) => e.seq !== inflightSeq() && e.op !== "wine-put" && e.op !== "wine-patch");
+    await db.outbox.bulkDelete(removable.map((e) => e.seq!));
+    await db.photos.where("tastingId").equals(id).delete();
+    await db.tastings.delete(id);
+    if (reached) await enqueue({ op: "delete", id }, id);
+  });
+  kick();
+}
+
+export async function requestStructure(id: string): Promise<void> {
+  await enqueue({ op: "structure", id }, id);
+  kick();
+}
+
+export async function requestRetry(id: string): Promise<void> {
+  await enqueue({ op: "retry", id }, id);
+  kick();
+}

@@ -1,69 +1,64 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, errorMessage, getTasting, putTasting, type TastingDetail, type TastingPatch } from "../api";
+import { useLiveQuery } from "dexie-react-hooks";
+import { useCallback, useEffect, useState } from "react";
+import { errorMessage, isTransientError, type TastingPatch } from "../api";
+import { saveTasting } from "./actions";
+import { db } from "./db";
+import { useSyncState } from "./hooks";
+import { refreshTasting } from "./merge";
 
 const POLL_MS = 1500;
 
-/** 기록 하나를 불러오고, AI 작업(라벨 인식·정리)이 남아 있으면 끝날 때까지 다시 불러온다. */
+/**
+ * 기록 하나. 폰 저장소의 값을 바로 보여 주고, 연결되면 서버 값을 받아 맞춘다.
+ * AI 작업(라벨 인식·정리)이 남아 있으면 끝날 때까지 다시 받는다.
+ */
 export function useTasting(id: string) {
-  const [data, setData] = useState<TastingDetail | null>(null);
+  // undefined = 폰 저장소를 읽는 중, null = 폰에 없음
+  const data = useLiveQuery(async () => (await db.tastings.get(id)) ?? null, [id]);
+  const pending = useLiveQuery(() => db.outbox.where("tastingId").equals(id).sortBy("seq"), [id]) ?? [];
+  const sync = useSyncState();
+  const [gone, setGone] = useState(false);
+  const [fetching, setFetching] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [notFound, setNotFound] = useState(false);
-  const [saving, setSaving] = useState(0);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const alive = useRef(true);
-
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
+  const [offline, setOffline] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
-      const next = await getTasting(id);
-      if (alive.current) {
-        setData(next);
-        setLoadError(null);
-      }
+      if ((await refreshTasting(id)) === "gone") setGone(true);
+      setLoadError(null);
+      setOffline(false);
     } catch (err) {
-      if (!alive.current) return;
-      if (err instanceof ApiError && err.status === 404) setNotFound(true);
+      if (isTransientError(err)) setOffline(true);
       else setLoadError(errorMessage(err));
+    } finally {
+      setFetching(false);
     }
   }, [id]);
 
   useEffect(() => {
+    setGone(false);
+    setFetching(true);
     void refresh();
   }, [refresh]);
 
+  // 다시 연결되면 서버 값을 받는다
   useEffect(() => {
-    if (!data || data.pending_jobs === 0) return;
+    if (sync.reachable && offline) void refresh();
+  }, [sync.reachable, offline, refresh]);
+
+  useEffect(() => {
+    if (!data || data.pending_jobs === 0 || sync.reachable === false) return;
     const timer = window.setTimeout(() => void refresh(), POLL_MS);
     return () => window.clearTimeout(timer);
-  }, [data, refresh]);
+  }, [data, refresh, sync.reachable]);
 
-  /** 바꾼 항목만 서버에 저장한다. 실패하면 오류를 보여 주고 서버 값으로 되돌린다. */
   const save = useCallback(
     async (patch: TastingPatch): Promise<boolean> => {
-      setSaving((n) => n + 1);
-      setSaveError(null);
-      try {
-        const next = await putTasting(id, patch);
-        if (alive.current) setData(next);
-        return true;
-      } catch (err) {
-        if (alive.current) {
-          setSaveError(errorMessage(err));
-          void refresh();
-        }
-        return false;
-      } finally {
-        if (alive.current) setSaving((n) => n - 1);
-      }
+      await saveTasting(id, patch);
+      return true;
     },
-    [id, refresh],
+    [id],
   );
 
-  return { data, setData, loadError, notFound, refresh, save, saving: saving > 0, saveError, setSaveError };
+  return { data, pending, gone, fetching, offline, loadError, refresh, save };
 }

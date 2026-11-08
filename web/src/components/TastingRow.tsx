@@ -1,13 +1,22 @@
 import { Link } from "react-router";
 import { PRICE_BAND_LABELS, formatDate, wineSubtitle, wineTitle, type TastingSummary } from "../api";
+import { useObjectUrl } from "../lib/hooks";
 import StarRating from "./StarRating";
 
-export default function TastingRow({ tasting }: { tasting: TastingSummary }) {
+type Props = {
+  tasting: TastingSummary;
+  /** 아직 서버에 올라가지 않은 사진 (폰에 있는 것) */
+  localThumb?: { id: string; blob: Blob };
+};
+
+export default function TastingRow({ tasting, localThumb }: Props) {
   const { wine } = tasting;
+  const localUrl = useObjectUrl(localThumb?.blob, localThumb?.id);
+  const thumb = tasting.thumb_url ?? localUrl;
   return (
     <Link to={`/t/${tasting.id}`} className="row">
-      {tasting.thumb_url ? (
-        <img className="row-thumb" src={tasting.thumb_url} alt="" loading="lazy" />
+      {thumb ? (
+        <img className="row-thumb" src={thumb} alt="" loading="lazy" />
       ) : (
         <span className="row-thumb placeholder" aria-hidden="true">
           🍷

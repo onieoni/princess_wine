@@ -151,13 +151,31 @@ function detailMessage(data: unknown): string | null {
   return null;
 }
 
+// 서버에 닿았는지 알려 준다 (동기화가 연결 상태를 알고, 연결되면 바로 보내도록)
+type ReachabilityListener = (reachable: boolean) => void;
+let reachabilityListener: ReachabilityListener | null = null;
+export function setReachabilityListener(listener: ReachabilityListener | null) {
+  reachabilityListener = listener;
+}
+
+// Tailscale은 맥미니의 서버가 꺼져 있으면 502를 돌려준다
+const GATEWAY_ERRORS = new Set([502, 503, 504]);
+
+/** 연결 문제나 서버 일시 오류라서 나중에 다시 보내면 되는 오류인지 */
+export function isTransientError(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return true; // 알 수 없는 오류는 잃지 않도록 다시 시도
+  return err.status === 0 || err.status >= 500 || err.status === 408 || err.status === 429;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, { cache: "no-store", ...init });
   } catch {
+    reachabilityListener?.(false);
     throw new ApiError("맥미니에 연결할 수 없어요. Tailscale이 켜져 있는지 확인해 주세요.", 0);
   }
+  reachabilityListener?.(!GATEWAY_ERRORS.has(res.status));
   if (res.status === 204) return undefined as T;
   const data: unknown = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError(detailMessage(data) ?? `서버 오류 (HTTP ${res.status})`, res.status);

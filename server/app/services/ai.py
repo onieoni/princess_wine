@@ -8,6 +8,7 @@
 import importlib.util
 import logging
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Protocol
 
@@ -45,6 +46,27 @@ class TasteProfile:
 
 
 @dataclass
+class OrderItem:
+    """주문내역의 상품 한 줄 (M12)."""
+
+    name: str
+    producer: str | None = None
+    vintage: int | None = None
+    quantity: int = 1
+    unit_price_krw: int | None = None  # 병당 가격
+    is_wine: bool = True  # 잔·오프너·배송비 같은 것은 False
+    type: str | None = None
+    country: str | None = None
+
+
+@dataclass
+class OrderParse:
+    shop: str | None = None
+    ordered_on: date | None = None
+    items: list[OrderItem] = field(default_factory=list)
+
+
+@dataclass
 class CallInfo:
     """AI 호출 한 번의 기록 (비용 확인용)."""
 
@@ -75,6 +97,13 @@ class Structurer(Protocol):
     def structure(self, transcript: str, wine: LabelInfo | None) -> tuple[TasteProfile, CallInfo]: ...
 
 
+class OrderParser(Protocol):
+    provider_name: str
+    model_name: str
+
+    def parse_order(self, text: str) -> tuple[OrderParse, CallInfo]: ...
+
+
 @dataclass
 class Providers:
     label_reader: LabelReader | None
@@ -83,6 +112,7 @@ class Providers:
     ai_provider: str
     transcriber_name: str
     problems: list[str] = field(default_factory=list)  # 쓸 수 없는 이유 (상태 확인 화면에 표시)
+    order_parser: OrderParser | None = None  # 주문내역 분석 (M12)
 
 
 def mlx_available() -> bool:
@@ -90,7 +120,7 @@ def mlx_available() -> bool:
 
 
 def build_providers(settings: Settings) -> Providers:
-    from .ai_fake import FakeLabelReader, FakeStructurer, FakeTranscriber
+    from .ai_fake import FakeLabelReader, FakeOrderParser, FakeStructurer, FakeTranscriber
 
     ai = settings.ai_provider.strip().lower()
     stt = settings.transcriber.strip().lower()
@@ -99,9 +129,10 @@ def build_providers(settings: Settings) -> Providers:
     label_reader: LabelReader | None = None
     structurer: Structurer | None = None
     transcriber: Transcriber | None = None
+    order_parser: OrderParser | None = None
 
     if ai == "fake":
-        label_reader, structurer = FakeLabelReader(), FakeStructurer()
+        label_reader, structurer, order_parser = FakeLabelReader(), FakeStructurer(), FakeOrderParser()
     elif ai == "openai":
         key = settings.openai_api_key.get_secret_value().strip() if settings.openai_api_key else ""
         if key:
@@ -113,7 +144,7 @@ def build_providers(settings: Settings) -> Providers:
                 reasoning_effort=settings.openai_reasoning_effort,
                 timeout=settings.openai_timeout_seconds,
             )
-            label_reader = structurer = provider
+            label_reader = structurer = order_parser = provider
         else:
             problems.append("OPENAI_API_KEY가 비어 있음")
     else:
@@ -133,4 +164,5 @@ def build_providers(settings: Settings) -> Providers:
 
     for problem in problems:
         log.warning("AI 제공자 문제: %s", problem)
-    return Providers(label_reader, transcriber, structurer, ai_provider=ai, transcriber_name=stt, problems=problems)
+    return Providers(label_reader, transcriber, structurer, ai_provider=ai, transcriber_name=stt, problems=problems,
+                     order_parser=order_parser)

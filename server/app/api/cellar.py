@@ -1,18 +1,57 @@
 """셀러(가지고 있는 와인) API (M11). ID는 폰이 만든 UUID이고, 같은 요청을 다시 보내도 결과가 같다."""
 
+import uuid
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from sqlmodel import Session, col, select
 
 from ..models import CellarItem, Job, Photo, Tasting, Wine
-from ..schemas import CellarDetail, CellarIn, CellarItemOut
-from ..services.wines import cleanup_label_wine
+from ..schemas import CellarDetail, CellarIn, CellarItemOut, ImportIn, ImportItemOut, ImportMatch, ImportPreview
+from ..services.order_import import import_key, redact
+from ..services.pipeline import traced_call
+from ..services.wines import cleanup_label_wine, related_wines, tastings_by_wine
 from ..timeutil import utc_now
 from .deps import SessionDep, SettingsDep
-from .serialize import cellar_detail, cellar_item_out
+from .serialize import cellar_detail, cellar_item_out, wine_list_item
 
 router = APIRouter(prefix="/api/cellar", tags=["cellar"])
+
+
+@router.post("/import/parse", response_model=ImportPreview)
+def parse_order(body: ImportIn, request: Request, session: SessionDep) -> ImportPreview:
+    """주문내역 글 → 개인정보 지우기 → AI 분석 → 미리보기. 원문도 결과도 저장하지 않는다 (AI 사용량만 기록)."""
+    parser = request.app.state.providers.order_parser
+    if parser is None:
+        raise HTTPException(503, "지금은 주문내역을 분석할 수 없어요 (맥미니의 AI 설정 확인)")
+    cleaned = redact(body.text)
+    if not cleaned.text:
+        raise HTTPException(422, "분석할 내용이 없어요")
+    try:
+        parsed = traced_call(session, "import", f"import-{uuid.uuid4()}", parser, lambda: parser.parse_order(cleaned.text))
+    except Exception as exc:
+        session.commit()  # 실패도 사용량에 남는다 (traced_call이 따로 기록)
+        raise HTTPException(502, "주문내역을 분석하는 중에 문제가 생겼어요. 다시 시도해 주세요.") from exc
+    session.commit()
+
+    imported = set(session.exec(select(CellarItem.import_key).where(col(CellarItem.import_key).is_not(None))).all())
+    items: list[ImportItemOut] = []
+    for item in parsed.items:
+        key = import_key(parsed.shop, parsed.ordered_on, item.name, item.vintage, item.quantity, item.unit_price_krw)
+        match = None
+        if item.is_wine:
+            related = related_wines(session, item.producer, item.name, item.vintage)
+            found = (related.exact, "exact") if related.exact else ((related.similar[0][0], "similar") if related.similar else None)
+            if found:
+                wine, reason = found
+                stats = wine_list_item(session, wine, tastings_by_wine(session, [wine.id]).get(wine.id, []))
+                match = ImportMatch(wine=stats, reason=reason)  # type: ignore[arg-type]
+        items.append(ImportItemOut(
+            name=item.name, producer=item.producer, vintage=item.vintage, quantity=item.quantity,
+            price_krw=item.unit_price_krw, is_wine=item.is_wine, type=item.type, country=item.country,
+            import_key=key, already_imported=key in imported, match=match,
+        ))
+    return ImportPreview(shop=parsed.shop, ordered_on=parsed.ordered_on, redacted=cleaned.removed, items=items)
 
 
 def ensure_cellar_item(session: Session, item_id: str) -> CellarItem:

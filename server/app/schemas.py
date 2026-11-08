@@ -294,6 +294,7 @@ class CellarIn(BaseModel):
     purchased_on: date | None = None
     memo: Annotated[str, Field(max_length=500)] | None = None
     source: CellarSource | None = None
+    import_key: Annotated[str, Field(max_length=64)] | None = None  # 주문내역에서 가져온 항목 (같은 주문 알아보기)
 
     @field_validator("shop", "memo")
     @classmethod
@@ -321,3 +322,38 @@ class CellarDetail(CellarItemOut):
     jobs: list[JobOut]
     wine_stats: WineListItem | None  # 이 와인의 내 기록 수·평균·지난번
     drunk: list[TastingSummary]  # 이 셀러 항목에서 '마시기'로 남긴 기록
+
+
+# --- 주문내역 가져오기 (M12) ---
+class ImportIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: Annotated[str, Field(min_length=1, max_length=20000)]
+
+
+class ImportMatch(BaseModel):
+    wine: WineListItem
+    reason: Literal["exact", "similar"]  # 같은 와인 / 비슷한 와인(사용자가 고름)
+
+
+class ImportItemOut(BaseModel):
+    name: str
+    producer: str | None
+    vintage: int | None
+    quantity: int
+    price_krw: int | None  # 병당
+    is_wine: bool
+    type: str | None
+    country: str | None
+    import_key: str
+    already_imported: bool  # 같은 주문을 이미 셀러에 넣음
+    match: ImportMatch | None  # 내 와인 중 같은·비슷한 와인
+
+
+class ImportPreview(BaseModel):
+    """미리보기만. 아무것도 저장하지 않는다 (등록은 폰이 셀러 항목을 만들어 올린다)."""
+
+    shop: str | None
+    ordered_on: date | None
+    redacted: int  # 개인정보라서 지우거나 가린 곳 수
+    items: list[ImportItemOut]

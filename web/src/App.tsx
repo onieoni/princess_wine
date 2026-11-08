@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import TabLayout from "./components/TabBar";
 import CellarItemPage from "./pages/CellarItemPage";
 import CellarPage from "./pages/CellarPage";
+import ImportPage from "./pages/ImportPage";
 import Home from "./pages/Home";
 import LookupPage from "./pages/LookupPage";
 import SearchPage from "./pages/SearchPage";
@@ -25,6 +26,7 @@ export default function App() {
         <Route path="/t/:id" element={<TastingPage />} />
         <Route path="/w/:id" element={<WinePage />} />
         <Route path="/c/:id" element={<CellarItemPage />} />
+        <Route path="/cellar/import" element={<ImportPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

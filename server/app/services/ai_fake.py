@@ -1,8 +1,9 @@
 """개발·테스트용 가짜 AI. 항상 같은 결과를 돌려준다 (API 키, 모델 없이 전체 흐름 확인용)."""
 
+from datetime import date
 from pathlib import Path
 
-from .ai import CallInfo, LabelInfo, TasteProfile
+from .ai import CallInfo, LabelInfo, OrderItem, OrderParse, TasteProfile
 
 FAKE_TRANSCRIPT = "체리와 바닐라 향이 나요. 산도가 높고 타닌은 부드러워요. 여운이 길어요. 스테이크랑 잘 맞았어요. 4점 반, 또 사고 싶어요."
 
@@ -51,3 +52,23 @@ class FakeStructurer(_Fake):
             price_band_hint="10k_30k",
         )
         return profile, self._call()
+
+
+class FakeOrderParser(_Fake):
+    """정해진 주문 두 줄(와인 1, 와인 아님 1)을 돌려준다. 테스트에서 받은 글을 확인할 수 있게 남긴다."""
+
+    def __init__(self) -> None:
+        self.last_text: str | None = None
+
+    def parse_order(self, text: str) -> tuple[OrderParse, CallInfo]:
+        self.last_text = text
+        parse = OrderParse(
+            shop="테스트몰",
+            ordered_on=date(2026, 11, 1),
+            items=[
+                OrderItem(name="테스트 와인", producer="Fake Winery", vintage=2020, quantity=2, unit_price_krw=25000,
+                          type="red", country="France"),
+                OrderItem(name="와인 오프너", quantity=1, unit_price_krw=8000, is_wine=False),
+            ],
+        )
+        return parse, self._call()

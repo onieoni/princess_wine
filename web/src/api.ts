@@ -227,7 +227,24 @@ export type CellarPatch = Partial<{
   purchased_on: string | null;
   memo: string | null;
   source: CellarSource;
+  import_key: string | null; // 주문내역에서 가져온 항목 (M12)
 }>;
+
+/** 주문내역 미리보기 (M12). 서버는 아무것도 저장하지 않는다 */
+export type ImportItem = {
+  name: string;
+  producer: string | null;
+  vintage: number | null;
+  quantity: number;
+  price_krw: number | null;
+  is_wine: boolean;
+  type: WineType | null;
+  country: string | null;
+  import_key: string;
+  already_imported: boolean;
+  match: { wine: WineListItem; reason: "exact" | "similar" } | null;
+};
+export type ImportPreview = { shop: string | null; ordered_on: string | null; redacted: number; items: ImportItem[] };
 
 export type WinePatch = Partial<{
   name: string | null;
@@ -353,6 +370,7 @@ export const listCellar = () => request<CellarItem[]>("/api/cellar");
 export const getCellarItem = (id: string) => request<CellarDetail>(`/api/cellar/${id}`);
 export const putCellarItem = (id: string, patch: CellarPatch) => request<CellarDetail>(`/api/cellar/${id}`, json("PUT", patch));
 export const deleteCellarItem = (id: string) => request<void>(`/api/cellar/${id}`, { method: "DELETE" });
+export const parseOrderText = (text: string) => request<ImportPreview>("/api/cellar/import/parse", json("POST", { text }));
 
 // --- 검색 (M9) ---
 export const searchTastings = (params: URLSearchParams) => request<SearchPage>(`/api/search?${params}`);

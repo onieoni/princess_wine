@@ -1,7 +1,15 @@
 // 셀러(M11)도 기록과 같은 방식인지: 폰에 먼저 저장 → 대기열로 순서대로 보내기, 마시기, 삭제, 와인 ID 바꾸기
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CellarDetail } from "../api";
-import { createCellarItem, createCellarWine, deleteCellarItem, drinkFromCellar, saveCellarItem } from "./actions";
+import {
+  createCellarItem,
+  createCellarWine,
+  deleteCellarItem,
+  drinkFromCellar,
+  importToCellar,
+  saveCellarItem,
+  type ImportRow,
+} from "./actions";
 import { db } from "./db";
 import { emptyCellarItem, forgetDeletedForTests } from "./merge";
 import { resetSyncForTests, syncNow, whenIdle } from "./sync";
@@ -131,5 +139,38 @@ describe("셀러", () => {
     await syncNow({ resetBackoff: true });
     await whenIdle();
     expect(await db.outbox.count()).toBe(0);
+  });
+});
+
+describe("주문내역 가져오기 (M12)", () => {
+  const row = (extra: Partial<ImportRow>): ImportRow => ({
+    name: "Montes Alpha", producer: "Montes", vintage: 2021, quantity: 2, price_krw: 29000, is_wine: true,
+    type: "red", country: "칠레", import_key: "k1", already_imported: false, match: null, checked: true, useMatch: false,
+    ...extra,
+  });
+  const mine = { id: "w-mine", name: "G7", producer: null, vintage: null, type: null, country: null, region: null,
+    cover_thumb_url: null, count: 1, avg_rating: 4.5, last_rating: 4.5, last_tasted_at: null };
+
+  it("고른 줄만, 내 와인과 같으면 그 와인에, 아니면 새 와인을 만들어 넣는다", async () => {
+    const count = await importToCellar(
+      [
+        row({ import_key: "k-new" }),
+        row({ name: "G7", import_key: "k-match", match: { wine: mine, reason: "exact" }, useMatch: true }),
+        row({ name: "와인 오프너", is_wine: false, checked: false, import_key: "k-skip" }),
+      ],
+      " 와인몰 ",
+      "2026-11-01",
+    );
+    await whenIdle();
+    expect(count).toBe(2);
+    const items = await db.cellar.toArray();
+    expect(items.map((i) => [i.wine?.name, i.quantity, i.price_krw, i.shop, i.purchased_on, i.source]).sort()).toEqual([
+      ["G7", 2, 29000, "와인몰", "2026-11-01", "import"],
+      ["Montes Alpha", 2, 29000, "와인몰", "2026-11-01", "import"],
+    ]);
+    const ops = (await db.outbox.orderBy("seq").toArray()).map((e) => e.op);
+    expect(ops).toEqual(["cellar-put", "wine-put", "cellar-put", "cellar-put"]); // 새 와인: 항목·와인·연결, 내 와인: 항목
+    const keys = (await db.outbox.toArray()).flatMap((e) => (e.op === "cellar-put" && e.patch.import_key ? [e.patch.import_key] : []));
+    expect(keys.sort()).toEqual(["k-match", "k-new"]);
   });
 });

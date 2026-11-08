@@ -1,7 +1,8 @@
-"""OpenAI로 라벨 인식, 맛 평가 정리. 응답은 JSON 스키마(구조화 출력)로 받는다."""
+"""OpenAI로 라벨 인식, 맛 평가 정리, 주문내역 분석. 응답은 JSON 스키마(구조화 출력)로 받는다."""
 
 import base64
 import io
+from datetime import date
 from pathlib import Path
 from typing import Any, Literal
 
@@ -9,7 +10,7 @@ from openai import OpenAI
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from .ai import CallInfo, LabelInfo, TasteProfile
+from .ai import CallInfo, LabelInfo, OrderItem, OrderParse, TasteProfile
 
 LABEL_IMAGE_MAX_SIDE = 1536
 
@@ -73,6 +74,42 @@ class TasteOut(BaseModel):
     rating_hint: float | None = Field(description="사용자가 말한 별점, 0.5 단위")
     repurchase_hint: Literal["yes", "maybe", "no"] | None
     price_band_hint: Literal["under_10k", "10k_30k", "30k_50k", "50k_100k", "over_100k"] | None = Field(description="사용자가 말한 가격의 가격대")
+
+
+ORDER_INSTRUCTIONS = """\
+너는 온라인 쇼핑몰의 주문내역 글에서 산 와인을 정리하는 도우미다. 붙여넣은 글은 사이트마다 모양이 다르다.
+개인정보는 이미 지워져 있다(가려진 곳은 [이름], [전화번호] 같은 표시). 가려진 내용은 추측하지 않는다.
+
+규칙
+- 주문한 상품을 한 줄씩 items에 넣는다. 같은 상품이 여러 번 나오면(상품 목록과 결제 요약 등) 한 번만.
+- is_wine: 와인(스파클링·샴페인·포트·셰리 포함)이면 true. 잔, 오프너, 디캔터, 선물 상자, 쇼핑백, 안주, 배송비, 할인, 포인트, 쿠폰은 false.
+- name: 와인 이름. 용량(750ml), 수량, '[무료배송]'·'특가' 같은 판매 문구, 빈티지 숫자는 뺀다. 원래 표기(영어면 영어, 한국어면 한국어)를 따른다.
+- producer: 생산자(와이너리)가 상품명에 보이면. 확실하지 않으면 null.
+- vintage: 수확 연도 4자리가 상품명에 있으면. NV이거나 없으면 null.
+- quantity: 주문 수량(병). 모르면 1.
+- unit_price_krw: 한 병 가격(원, 정수). 합계만 있고 수량이 2 이상이면 나눈다. 할인 뒤 실제 낸 가격이 보이면 그 값. 모르면 null.
+- type: red, white, rose, sparkling, dessert, fortified 중 상품명으로 확실할 때만. 아니면 null.
+- country: 상품명이나 설명에 생산 국가가 보이면 한국어로. 아니면 null.
+- shop: 쇼핑몰·매장 이름이 보이면. ordered_on: 주문일(YYYY-MM-DD)이 보이면. 없으면 null.
+- 글에 없는 값은 지어내지 않는다.
+"""
+
+
+class OrderItemOut(BaseModel):
+    name: str = Field(description="와인 이름 (판매 문구·용량·빈티지 제외)")
+    producer: str | None = Field(description="생산자")
+    vintage: int | None = Field(description="수확 연도 4자리")
+    quantity: int = Field(description="주문 수량(병)")
+    unit_price_krw: int | None = Field(description="한 병 가격(원)")
+    is_wine: bool = Field(description="와인이면 true")
+    type: Literal["red", "white", "rose", "sparkling", "dessert", "fortified"] | None
+    country: str | None = Field(description="생산 국가, 한국어")
+
+
+class OrderOut(BaseModel):
+    shop: str | None = Field(description="쇼핑몰·매장 이름")
+    ordered_on: str | None = Field(description="주문일 YYYY-MM-DD")
+    items: list[OrderItemOut]
 
 
 class AIResponseError(RuntimeError):
@@ -155,3 +192,26 @@ class OpenAIProvider:
             price_band_hint=out.price_band_hint,
         )
         return profile, call
+
+    def parse_order(self, text: str) -> tuple[OrderParse, CallInfo]:
+        """주문내역 글(개인정보를 지운 것) → 쇼핑몰·주문일·상품 목록."""
+        out, call = self._parse(ORDER_INSTRUCTIONS, [{"type": "input_text", "text": f"주문내역:\n{text}"}], OrderOut)
+        items = [
+            OrderItem(
+                name=i.name.strip(), producer=(i.producer or "").strip() or None,
+                vintage=i.vintage if i.vintage and 1800 <= i.vintage <= 2100 else None,
+                quantity=max(1, min(i.quantity or 1, 999)),
+                unit_price_krw=i.unit_price_krw if i.unit_price_krw and 0 < i.unit_price_krw <= 100_000_000 else None,
+                is_wine=i.is_wine, type=i.type, country=i.country,
+            )
+            for i in out.items
+            if i.name and i.name.strip()
+        ]
+        return OrderParse(shop=(out.shop or "").strip() or None, ordered_on=_parse_date(out.ordered_on), items=items), call
+
+
+def _parse_date(value: str | None) -> date | None:
+    try:
+        return date.fromisoformat(value.strip()) if value else None
+    except ValueError:
+        return None

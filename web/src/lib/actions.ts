@@ -3,6 +3,7 @@ import {
   newId,
   priceBandOf,
   type CellarPatch,
+  type ImportItem,
   type Photo,
   type TastingPatch,
   type Wine,
@@ -246,4 +247,39 @@ export async function drinkFromCellar(item: LocalCellarItem): Promise<string> {
 export async function restoreCellarBottle(cellarItemId: string): Promise<void> {
   const rec = await db.cellar.get(cellarItemId);
   if (rec) await saveCellarItem(cellarItemId, { quantity: rec.quantity + 1 });
+}
+
+// --- 주문내역 가져오기 (M12) ---
+export type ImportRow = ImportItem & { checked: boolean; useMatch: boolean };
+
+/** 미리보기에서 고른 줄을 셀러에 넣는다. 내 와인과 같으면 그 와인에, 아니면 새 와인을 만들어 연결한다 (오프라인이어도 대기열로). */
+export async function importToCellar(rows: ImportRow[], shop: string | null, purchasedOn: string | null): Promise<number> {
+  let count = 0;
+  for (const row of rows) {
+    if (!row.checked || !row.name.trim()) continue;
+    const id = newId();
+    const base: CellarPatch = {
+      quantity: Math.max(1, row.quantity),
+      price_krw: row.price_krw,
+      shop: shop?.trim() || null,
+      purchased_on: purchasedOn || null,
+      source: "import",
+      import_key: row.import_key,
+    };
+    if (row.useMatch && row.match) {
+      await ensureWineCached(row.match.wine);
+      await createCellarItem(id, { ...base, wine_id: row.match.wine.id });
+    } else {
+      await createCellarItem(id, base);
+      await createCellarWine(id, {
+        name: row.name.trim(),
+        producer: row.producer?.trim() || null,
+        vintage: row.vintage,
+        type: row.type,
+        country: row.country,
+      });
+    }
+    count += 1;
+  }
+  return count;
 }

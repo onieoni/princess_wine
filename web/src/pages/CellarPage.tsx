@@ -1,6 +1,6 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { errorMessage, newId, wineSubtitle, wineTitle } from "../api";
 import { createCellarItem, drinkFromCellar } from "../lib/actions";
 import { db, type LocalCellarItem } from "../lib/db";
@@ -21,6 +21,7 @@ export function formatPurchased(date: string | null): string | null {
 /** 셀러: 가지고 있는 와인. 병 사진이나 직접 입력으로 넣고, '마시기'로 바로 기록을 시작한다. */
 export default function CellarPage() {
   const navigate = useNavigate();
+  const imported = (useLocation().state as { imported?: number } | null)?.imported;
   const fileRef = useRef<HTMLInputElement>(null);
   const items = useLiveQuery(() => db.cellar.toArray(), []);
   const photos = useLiveQuery(() => db.photos.toArray(), []);
@@ -83,6 +84,7 @@ export default function CellarPage() {
       </header>
 
       {error && <p className="error">{error}</p>}
+      {imported ? <p className="history-main">🧾 주문내역에서 {imported}종을 셀러에 넣었어요.</p> : null}
 
       <div className="section-head">
         <div className="view-toggle" role="group" aria-label="셀러 보기">
@@ -131,6 +133,10 @@ export default function CellarPage() {
               }}
             >
               📷 병 사진으로 넣기
+            </button>
+            <button type="button" className="secondary sheet-option" onClick={() => navigate("/cellar/import")}>
+              🧾 주문내역 붙여넣기
+              <small>온라인몰 주문 상세를 붙여넣으면 AI가 와인별로 나눠요</small>
             </button>
             <button
               type="button"

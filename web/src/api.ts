@@ -79,7 +79,58 @@ export type WineTasting = TastingSummary &
     food_pairing: string | null;
   };
 
+/** 내 와인 목록 한 줄: 와인 요약 + 내 기록 통계 */
+export type WineListItem = WineBrief & {
+  country: string | null;
+  region: string | null;
+  cover_thumb_url: string | null;
+  count: number;
+  avg_rating: number | null;
+  last_rating: number | null;
+  last_tasted_at: string | null;
+};
+
+/** 기록 화면의 '전에 마신 와인이에요' */
+export type WineHistory = {
+  others_count: number;
+  previous_count: number;
+  last: { id: string; tasted_at: string; rating: number | null } | null;
+  avg_rating: number | null;
+  other_vintages: WineListItem[];
+};
+
+export type WineCandidate = { wine: WineListItem; reason: "same" | "other_vintage" | "similar"; score: number };
+
+export type LookupMatch = WineListItem & {
+  tastings: {
+    id: string;
+    status: "draft" | "complete";
+    tasted_at: string;
+    rating: number | null;
+    summary: string | null;
+    price_band: PriceBand | null;
+    repurchase: Repurchase | null;
+  }[];
+};
+
+export type LookupResult = {
+  label: {
+    name: string | null;
+    producer: string | null;
+    vintage: number | null;
+    country: string | null;
+    region: string | null;
+    grapes: string[];
+    type: WineType | null;
+  } | null;
+  exact: LookupMatch | null;
+  other_vintages: LookupMatch[];
+  similar: LookupMatch[];
+};
+
 export type TastingDetail = WineTasting & {
+  /** 0.8 서버부터. 폰에 저장된 예전 기록에는 없을 수 있음 */
+  wine_history?: WineHistory | null;
   note: string | null;
   transcript: string | null;
   user_edited: string[];
@@ -232,6 +283,17 @@ export const getWine = (id: string) => request<Wine>(`/api/wines/${id}`);
 export const putWine = (id: string, patch: WinePatch) => request<Wine>(`/api/wines/${id}`, json("PUT", patch));
 export const patchWine = (id: string, patch: WinePatch) => request<Wine>(`/api/wines/${id}`, json("PATCH", patch));
 
+// --- 재시음 매칭·매장에서 찾아보기 (M8) ---
+export const listWines = () => request<WineListItem[]>("/api/wines");
+export const similarWines = (id: string) => request<WineCandidate[]>(`/api/wines/${id}/similar`);
+
+/** 매장에서 찾아보기: 사진으로 라벨을 읽고 내 기록과 맞춰 본다. 서버는 아무것도 저장하지 않는다. */
+export function lookupPhoto(blob: Blob) {
+  const form = new FormData();
+  form.append("file", blob, "lookup.jpg");
+  return request<LookupResult>("/api/lookup", { method: "POST", body: form });
+}
+
 // --- 공통 ---
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -265,6 +327,24 @@ export const PRICE_BAND_LABELS: Record<PriceBand, string> = {
 
 export function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric" });
+}
+
+/** "8월 12일" (올해가 아니면 "2025년 8월 12일") */
+export function formatShortDate(iso: string): string {
+  const d = new Date(iso);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString("ko-KR", sameYear ? { month: "long", day: "numeric" } : { year: "numeric", month: "long", day: "numeric" });
+}
+
+/** 와인 통계 한 줄: "3번 마셨어요 · 평균 4.2 · 지난번 4.5점 (8월 12일)" */
+export function wineStatsText(w: Pick<WineListItem, "count" | "avg_rating" | "last_rating" | "last_tasted_at">): string {
+  if (w.count === 0) return "아직 기록이 없어요";
+  const parts = [`${w.count}번 마셨어요`];
+  if (w.avg_rating !== null && w.count > 1) parts.push(`평균 ${w.avg_rating.toFixed(1)}`);
+  if (w.last_tasted_at) {
+    parts.push(`지난번 ${w.last_rating !== null ? `${w.last_rating.toFixed(1)}점` : "별점 없음"} (${formatShortDate(w.last_tasted_at)})`);
+  }
+  return parts.join(" · ");
 }
 
 export function wineTitle(wine: WineBrief | null): string {

@@ -8,6 +8,7 @@ import { db } from "../lib/db";
 import { useObjectUrl, useSyncState } from "../lib/hooks";
 import { shrinkImage } from "../lib/image";
 import { loadMoreTastings, refreshLists } from "../lib/merge";
+import { refreshWineIndex } from "../lib/wineIndex";
 
 export default function Home() {
   const navigate = useNavigate();
@@ -19,6 +20,12 @@ export default function Home() {
   const [cursor, setCursor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState<string | null>(null);
+  const [sheet, setSheet] = useState(false);
+
+  // 내 와인 목록을 폰에 저장해 둔다 (매장에서 연결이 안 될 때 이름으로 찾기)
+  useEffect(() => {
+    void refreshWineIndex().catch(() => undefined);
+  }, []);
 
   const drafts = useMemo(() => tastings?.filter((t) => t.status === "draft") ?? [], [tastings]);
   const done = useMemo(() => tastings?.filter((t) => t.status === "complete") ?? [], [tastings]);
@@ -122,6 +129,9 @@ export default function Home() {
         <h1>🍷 와인일기</h1>
         <span className="top-right">
           <SyncBadge />
+          <Link to="/lookup" className="icon-link" aria-label="매장에서 찾아보기">
+            🔍
+          </Link>
           <Link to="/status" className="icon-link" aria-label="상태">
             ⚙︎
           </Link>
@@ -200,12 +210,46 @@ export default function Home() {
       <button
         type="button"
         className="fab"
-        aria-label="라벨 찍어서 새 기록"
+        aria-label="새 기록 또는 찾아보기"
         disabled={creating !== null}
-        onClick={() => fileRef.current?.click()}
+        onClick={() => setSheet(true)}
       >
         +
       </button>
+
+      {sheet && (
+        <div className="sheet-backdrop" onClick={() => setSheet(false)}>
+          <div className="sheet" role="dialog" aria-label="무엇을 할까요?" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                setSheet(false);
+                fileRef.current?.click();
+              }}
+            >
+              📷 라벨 찍어서 기록하기
+            </button>
+            <button type="button" className="secondary sheet-option" onClick={() => navigate("/lookup")}>
+              🔍 매장에서 찾아보기
+              <small>마셔 본 와인인지, 몇 점이었는지 보기 (기록은 안 해요)</small>
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                setSheet(false);
+                void startRecord(null);
+              }}
+            >
+              사진 없이 기록하기
+            </button>
+            <button type="button" className="text-button" onClick={() => setSheet(false)}>
+              취소
+            </button>
+          </div>
+        </div>
+      )}
 
       {creating && (
         <div className="overlay" role="status">

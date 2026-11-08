@@ -12,6 +12,7 @@ from ..models import Job, Photo, Tasting, VoiceMemo, Wine
 from ..schemas import TastingDetail, TastingIn, TastingPage
 from ..services.jobs import enqueue
 from ..services.pipeline import AI_TASTING_FIELDS, clean_tags, structuring_text
+from ..services.wines import relink_cleanup
 from ..timeutil import to_utc, utc_now
 from .deps import SessionDep, SettingsDep, wake_worker
 from .serialize import related_ids, tasting_detail, tasting_summary
@@ -102,6 +103,7 @@ def upsert_tasting(
         session.add(tasting)
 
     old_note = tasting.note
+    old_wine_id = tasting.wine_id
     edited = list(tasting.user_edited or [])
     for name in sorted(fields):
         value = getattr(body, name)
@@ -118,6 +120,9 @@ def upsert_tasting(
         raise HTTPException(422, "완료하려면 별점이 필요합니다")
 
     tasting.updated_at = utc_now()
+    if "wine_id" in fields and tasting.wine_id != old_wine_id:
+        # 다른 와인으로 옮김 (후보에서 고름, 기존 와인 고르기): 대표 사진 넘기기, 빈 자동 생성 와인 정리
+        relink_cleanup(session, tasting, old_wine_id)
     note_changed = "note" in fields and tasting.note != old_note
     if note_changed and structuring_text(tasting):
         session.flush()

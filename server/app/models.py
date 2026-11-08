@@ -23,7 +23,11 @@ REPURCHASE_VALUES = ("yes", "maybe", "no")
 PRICE_BANDS = ("under_10k", "10k_30k", "30k_50k", "50k_100k", "over_100k")
 PHOTO_KINDS = ("label", "bottle", "other")
 JOB_KINDS = ("label", "transcribe", "structure")
+# AI 호출 기록 종류: 작업 + 매장에서 찾아보기(lookup) + 주문내역 분석(import, M12)
+AI_CALL_KINDS = (*JOB_KINDS, "lookup", "import")
 JOB_STATUSES = ("queued", "running", "done", "failed")
+# label: 라벨 인식이 자동으로 만든 와인, manual: 사용자가 직접 입력한 와인
+WINE_SOURCES = ("label", "manual")
 TASTE_LEVEL_FIELDS = ("sweetness", "acidity", "tannin", "body", "finish")
 
 
@@ -35,9 +39,14 @@ def _in(column: str, values: tuple[str, ...], nullable: bool = False) -> str:
 
 class Wine(SQLModel, table=True):
     __tablename__ = "wine"  # type: ignore[assignment]
-    __table_args__ = (CheckConstraint(_in("type", WINE_TYPES, nullable=True), name="type"),)
+    __table_args__ = (
+        CheckConstraint(_in("type", WINE_TYPES, nullable=True), name="type"),
+        CheckConstraint(_in("source", WINE_SOURCES), name="source"),
+    )
 
     id: str = Field(primary_key=True, max_length=36)
+    # 라벨 인식이 만든 와인은 기록이 모두 다른 와인으로 옮겨지면 지운다 (직접 입력한 것은 남김)
+    source: str = Field(default="manual", sa_column_kwargs={"server_default": "manual"})
     name: str | None = None
     producer: str | None = None
     vintage: int | None = None  # None = 논빈티지(NV) 또는 모름
@@ -141,7 +150,7 @@ class AiCall(SQLModel, table=True):
     """AI 호출 기록. 비용(토큰)과 속도를 확인하는 데 쓴다."""
 
     __tablename__ = "ai_call"  # type: ignore[assignment]
-    __table_args__ = (CheckConstraint(_in("kind", JOB_KINDS), name="kind"),)
+    __table_args__ = (CheckConstraint(_in("kind", AI_CALL_KINDS), name="kind"),)
 
     id: int | None = Field(default=None, primary_key=True)
     kind: str

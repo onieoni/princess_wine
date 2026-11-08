@@ -123,7 +123,13 @@ function SyncCard() {
   );
 }
 
-const KIND_LABELS: Record<string, string> = { label: "라벨 인식", structure: "맛 정리", transcribe: "받아쓰기" };
+const KIND_LABELS: Record<string, string> = {
+  label: "라벨 인식",
+  structure: "맛 정리",
+  transcribe: "받아쓰기",
+  lookup: "찾아보기",
+  import: "주문내역",
+};
 const USD_TO_KRW = 1400;
 
 export default function StatusPage() {

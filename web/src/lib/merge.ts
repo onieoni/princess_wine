@@ -67,6 +67,7 @@ export function emptyTasting(id: string, tastedAt: string): LocalTasting {
     user_edited: [],
     photos: [],
     jobs: [],
+    wine_history: null,
     created_at: now,
     updated_at: now,
     synced: false,
@@ -92,6 +93,7 @@ export function applyPatch(rec: LocalTasting, patch: TastingPatch, wine?: WineBr
   for (const [key, value] of Object.entries(patch)) {
     if (key === "wine_id") {
       if (wine !== undefined) next.wine = wine;
+      if (rec.wine?.id !== (value as string | null)) next.wine_history = null; // 다른 와인이면 서버가 다시 알려 줌
       continue;
     }
     (next as Record<string, unknown>)[key] = value;

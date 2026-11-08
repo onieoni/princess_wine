@@ -89,6 +89,7 @@ def apply_label_result(session: Session, photo: Photo, info: LabelInfo) -> Wine 
     if wine is None:
         wine = Wine(
             id=str(uuid.uuid4()),
+            source="label",
             name=info.name.strip(),
             producer=info.producer,
             vintage=info.vintage,

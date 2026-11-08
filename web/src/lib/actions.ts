@@ -1,5 +1,5 @@
 // 화면에서 하는 일. 모두 먼저 폰에 저장하고 대기열에 넣은 뒤 바로 돌아온다 (연결이 없어도 됨).
-import { newId, type Photo, type TastingPatch, type Wine, type WinePatch } from "../api";
+import { newId, type Photo, type TastingPatch, type Wine, type WineListItem, type WinePatch } from "../api";
 import { db } from "./db";
 import { applyPatch, briefFor, emptyTasting, rememberDeleted, toBrief } from "./merge";
 import { enqueue, inflightSeq, kick } from "./sync";
@@ -95,6 +95,30 @@ export async function deleteTasting(id: string): Promise<void> {
     if (reached) await enqueue({ op: "delete", id }, id);
   });
   kick();
+}
+
+/** 목록(내 와인·후보)에서 고른 와인이 폰에 없으면 요약 정보로 넣어 둔다 (오프라인에서도 이름이 보이게).
+ *  연결되면 와인 화면이 서버 값으로 바꾼다. */
+export async function ensureWineCached(item: WineListItem): Promise<void> {
+  await db.transaction("rw", db.wines, async () => {
+    if (await db.wines.get(item.id)) return;
+    const now = new Date().toISOString();
+    await db.wines.put({
+      id: item.id,
+      name: item.name,
+      producer: item.producer,
+      vintage: item.vintage,
+      country: item.country,
+      region: item.region,
+      grapes: [],
+      type: item.type,
+      abv: null,
+      cover_thumb_url: item.cover_thumb_url,
+      tastings: [],
+      created_at: now,
+      updated_at: now,
+    });
+  });
 }
 
 export async function requestStructure(id: string): Promise<void> {

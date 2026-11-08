@@ -5,13 +5,21 @@ import {
   PRICE_BAND_LABELS,
   REPURCHASE_LABELS,
   errorMessage,
+  formatShortDate,
   isPending,
   latestJob,
+  similarWines,
+  wineStatsText,
+  wineSubtitle,
+  wineTitle,
   type PriceBand,
   type Repurchase,
   type TasteField,
   type TastingDetail,
   type TastingPatch,
+  type WineCandidate,
+  type WineHistory,
+  type WineListItem,
 } from "../api";
 import AromaTags from "../components/AromaTags";
 import InlineText from "../components/InlineText";
@@ -19,7 +27,16 @@ import StarRating from "../components/StarRating";
 import TasteBars from "../components/TasteBars";
 import WineFacts from "../components/WineFacts";
 import WineForm from "../components/WineForm";
-import { addPhoto, createWine, deleteTasting, editWine, requestRetry, requestStructure } from "../lib/actions";
+import WinePicker from "../components/WinePicker";
+import {
+  addPhoto,
+  createWine,
+  deleteTasting,
+  editWine,
+  ensureWineCached,
+  requestRetry,
+  requestStructure,
+} from "../lib/actions";
 import { db, type OutboxEntry } from "../lib/db";
 import { useObjectUrl, useSyncState } from "../lib/hooks";
 import { shrinkImage } from "../lib/image";
@@ -80,7 +97,13 @@ export default function TastingPage() {
       {!data.full && offline && <p className="muted center">연결되면 이 기록의 전체 내용을 불러와요.</p>}
 
       <PhotoSection detail={data} onError={setError} />
-      <WineSection detail={data} photoQueued={queuedPhoto} onRetry={() => void requestRetry(id)} />
+      <WineSection
+        detail={data}
+        save={save}
+        photoQueued={queuedPhoto}
+        wineSyncing={live.some((e) => e.op === "wine-put" || e.op === "wine-patch" || (e.op === "tasting" && "wine_id" in e.patch))}
+        onRetry={() => void requestRetry(id)}
+      />
 
       <section className="card">
         <h2>별점</h2>
@@ -243,21 +266,42 @@ function PhotoSection({ detail, onError }: { detail: TastingDetail; onError: (me
 // --- 와인 정보 ---
 function WineSection({
   detail,
+  save,
   photoQueued,
+  wineSyncing,
   onRetry,
 }: {
   detail: TastingDetail;
+  save: Save;
   photoQueued: boolean;
+  /** 와인 입력·연결이 아직 서버에 안 올라감 (그동안은 서버에 후보를 묻지 않는다) */
+  wineSyncing: boolean;
   onRetry: () => void;
 }) {
   const labelJob = latestJob(detail.jobs, "label");
   const [editing, setEditing] = useState(false);
+  const [picking, setPicking] = useState(false);
   const brief = detail.wine;
   const wine = useLiveQuery(async () => (brief ? ((await db.wines.get(brief.id)) ?? null) : null), [brief?.id]) ?? null;
 
   useEffect(() => {
     if (brief) void refreshWine(brief.id).catch(() => undefined);
   }, [brief?.id, brief?.name, brief?.producer, brief?.vintage, brief?.type]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function pick(item: WineListItem) {
+    setPicking(false);
+    await ensureWineCached(item);
+    await save({ wine_id: item.id });
+  }
+
+  if (picking) {
+    return (
+      <section className="card">
+        <h2>내 와인에서 고르기</h2>
+        <WinePicker excludeId={brief?.id} onPick={(w) => void pick(w)} onClose={() => setPicking(false)} />
+      </section>
+    );
+  }
 
   if (!brief && isPending(labelJob)) {
     return (
@@ -289,6 +333,11 @@ function WineSection({
             라벨 다시 읽기
           </button>
         )}
+        {!brief && (
+          <button type="button" className="secondary" onClick={() => setPicking(true)}>
+            📋 마셔 본 와인에서 고르기
+          </button>
+        )}
         <WineForm
           initial={editing ? wine : null}
           onCancel={editing ? () => setEditing(false) : undefined}
@@ -305,7 +354,8 @@ function WineSection({
     );
   }
 
-  const count = wine?.tastings.length ?? 0;
+  // 서버가 알려 준 재시음 정보가 폰에 저장된 와인 정보보다 최신이다
+  const count = detail.wine_history ? detail.wine_history.others_count + 1 : (wine?.tastings.length ?? 0);
   return (
     <section className="card">
       <div className="card-head">
@@ -315,10 +365,103 @@ function WineSection({
         </button>
       </div>
       <WineFacts brief={brief} wine={wine} />
-      <Link to={`/w/${brief.id}`} className="more-link">
-        {count > 1 ? `이 와인 기록 ${count}개 모아 보기 ›` : "와인 상세 보기 ›"}
-      </Link>
+      <HistoryNote history={detail.wine_history ?? null} wineId={brief.id} />
+      {detail.status === "draft" && (detail.wine_history?.others_count ?? 0) === 0 && (
+        <Candidates wineId={brief.id} ready={!wineSyncing} onPick={(w) => void pick(w)} />
+      )}
+      <div className="card-links">
+        <Link to={`/w/${brief.id}`} className="more-link">
+          {count > 1 ? `이 와인 기록 ${count}개 모아 보기 ›` : "와인 상세 보기 ›"}
+        </Link>
+        <button type="button" className="text-button" onClick={() => setPicking(true)}>
+          다른 와인으로 바꾸기
+        </button>
+      </div>
     </section>
+  );
+}
+
+/** 전에 마신 와인이에요 · 지난번 4.0점 (8월 12일) · 이번이 3번째 */
+function HistoryNote({ history, wineId }: { history: WineHistory | null; wineId: string }) {
+  if (!history || (history.others_count === 0 && history.other_vintages.length === 0)) return null;
+  const rating = (r: number | null) => (r !== null ? `${r.toFixed(1)}점` : "별점 없음");
+  let main: string | null = null;
+  if (history.last) {
+    main = `전에 마신 와인이에요 · 지난번 ${rating(history.last.rating)} (${formatShortDate(history.last.tasted_at)}) · 이번이 ${history.previous_count + 1}번째`;
+    if (history.others_count >= 2 && history.avg_rating !== null) main += ` · 평균 ${history.avg_rating.toFixed(1)}`;
+  } else if (history.others_count > 0) {
+    main = `이 와인을 이 뒤에 ${history.others_count}번 더 기록했어요`;
+  }
+  return (
+    <div className="history-note">
+      {main && (
+        <Link to={`/w/${wineId}`} className="history-main">
+          🍷 {main}
+        </Link>
+      )}
+      {history.other_vintages.map((v) => (
+        <Link key={v.id} to={`/w/${v.id}`} className="history-vintage">
+          {v.vintage ?? "NV"} 빈티지를 {v.last_rating !== null ? `${v.last_rating.toFixed(1)}점으로 ` : ""}마셨어요
+          {v.count > 1 ? ` (${v.count}번)` : ""} ›
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+const REASON_LABELS: Record<WineCandidate["reason"], string> = {
+  same: "같은 와인 같아요",
+  other_vintage: "다른 빈티지",
+  similar: "비슷한 와인",
+};
+
+/** 라벨 인식이 새 와인을 만들었을 때, 비슷한 내 와인을 후보로 보여 준다 (자동으로 합치지 않음). */
+function Candidates({
+  wineId,
+  ready,
+  onPick,
+}: {
+  wineId: string;
+  ready: boolean;
+  onPick: (wine: WineListItem) => void;
+}) {
+  const [items, setItems] = useState<WineCandidate[] | null>(null);
+  const [dismissed, setDismissed] = useState(false);
+
+  useEffect(() => {
+    setItems(null);
+    if (!ready) return; // 직접 입력한 와인이 서버에 올라간 뒤에 묻는다
+    let alive = true;
+    similarWines(wineId)
+      .then((found) => alive && setItems(found))
+      .catch(() => alive && setItems([])); // 오프라인이면 보여 주지 않음
+    return () => {
+      alive = false;
+    };
+  }, [wineId, ready]);
+
+  if (dismissed || !items || items.length === 0) return null;
+  return (
+    <div className="candidates">
+      <p className="candidates-title">혹시 이 와인인가요?</p>
+      {items.map((c) => (
+        <div key={c.wine.id} className="candidate">
+          <span className="candidate-body">
+            <span className="row-title">{wineTitle(c.wine)}</span>
+            <span className="row-sub">
+              {[wineSubtitle(c.wine), REASON_LABELS[c.reason]].filter(Boolean).join(" · ")}
+            </span>
+            <span className="muted small-text">{wineStatsText(c.wine)}</span>
+          </span>
+          <button type="button" className="secondary small" onClick={() => onPick(c.wine)}>
+            이 와인으로
+          </button>
+        </div>
+      ))}
+      <button type="button" className="text-button" onClick={() => setDismissed(true)}>
+        아니에요, 새 와인이에요
+      </button>
+    </div>
   );
 }
 

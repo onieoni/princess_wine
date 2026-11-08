@@ -123,6 +123,73 @@ class JobOut(BaseModel):
     last_error: str | None
 
 
+class WineListItem(WineBrief):
+    """내 와인 목록 한 줄: 와인 요약 + 내 기록 통계 (기존 와인 고르기, 찾아보기 후보)."""
+
+    country: str | None
+    region: str | None
+    cover_thumb_url: str | None
+    count: int  # 기록 수
+    avg_rating: float | None
+    last_rating: float | None
+    last_tasted_at: UTCDateTime | None
+
+
+class LastTasting(BaseModel):
+    id: str
+    tasted_at: UTCDateTime
+    rating: float | None
+
+
+class WineHistory(BaseModel):
+    """기록 화면의 '전에 마신 와인이에요': 같은 와인의 다른 기록과 다른 빈티지."""
+
+    others_count: int  # 이 기록을 뺀 같은 와인의 기록 수
+    previous_count: int  # 그중 이 기록보다 먼저 마신 수 (이번이 previous_count + 1번째)
+    last: LastTasting | None  # 이 기록 바로 전에 마신 기록
+    avg_rating: float | None  # 다른 기록들의 평균 별점
+    other_vintages: list[WineListItem]
+
+
+class WineCandidate(BaseModel):
+    wine: WineListItem
+    reason: Literal["same", "other_vintage", "similar"]
+    score: float
+
+
+class LookupTasting(BaseModel):
+    id: str
+    status: str
+    tasted_at: UTCDateTime
+    rating: float | None
+    summary: str | None
+    price_band: str | None
+    repurchase: str | None
+
+
+class LookupMatch(WineListItem):
+    tastings: list[LookupTasting]
+
+
+class LabelRead(BaseModel):
+    name: str | None
+    producer: str | None
+    vintage: int | None
+    country: str | None
+    region: str | None
+    grapes: list[str]
+    type: str | None
+
+
+class LookupOut(BaseModel):
+    """매장에서 찾아보기 결과. 아무것도 저장하지 않는다."""
+
+    label: LabelRead | None  # 라벨을 못 읽었으면 None
+    exact: LookupMatch | None
+    other_vintages: list[LookupMatch]
+    similar: list[LookupMatch]
+
+
 class TastingSummary(BaseModel):
     id: str
     status: str
@@ -150,6 +217,7 @@ class TastingDetail(TastingSummary):
     photos: list[PhotoOut]
     voice_memos: list[VoiceOut]
     jobs: list[JobOut]
+    wine_history: WineHistory | None  # 와인이 정해졌을 때만
     created_at: UTCDateTime
     updated_at: UTCDateTime
 

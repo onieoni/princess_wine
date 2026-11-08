@@ -4,11 +4,12 @@ from fastapi import APIRouter, HTTPException, Response
 from sqlmodel import Session, select
 
 from ..models import Wine
-from ..schemas import WineOut, WinePatch
+from ..schemas import WineCandidate, WineListItem, WineOut, WinePatch
 from ..services.matching import match_key
-from ..timeutil import utc_now
+from ..services.wines import all_wines, related_wines, tastings_by_wine
+from ..timeutil import to_utc, utc_now
 from .deps import SessionDep
-from .serialize import wine_out
+from .serialize import wine_list_item, wine_out
 
 router = APIRouter(prefix="/api/wines", tags=["wines"])
 
@@ -30,9 +31,36 @@ def _apply(wine: Wine, body: WinePatch) -> None:
     wine.updated_at = utc_now()
 
 
+@router.get("", response_model=list[WineListItem])
+def list_wines(session: SessionDep) -> list[WineListItem]:
+    """내 와인 전체와 와인별 기록 통계. 최근에 마신 순 (기존 와인 고르기, 오프라인 찾아보기용)."""
+    by_wine = tastings_by_wine(session)
+    items = [wine_list_item(session, w, by_wine.get(w.id, [])) for w in all_wines(session)]
+    items.sort(key=lambda i: (i.last_tasted_at is None, -(to_utc(i.last_tasted_at).timestamp() if i.last_tasted_at else 0),
+                              (i.name or "").casefold()))
+    return items
+
+
 @router.get("/{wine_id}", response_model=WineOut)
 def get_wine(wine_id: UUID, session: SessionDep) -> WineOut:
     return wine_out(session, _get_wine(session, wine_id))
+
+
+@router.get("/{wine_id}/similar", response_model=list[WineCandidate])
+def similar_wines(wine_id: UUID, session: SessionDep) -> list[WineCandidate]:
+    """비슷한 와인 후보 ('혹시 이 와인인가요?'). 자동으로 합치지 않고 보여 주기만 한다."""
+    wine = _get_wine(session, wine_id)
+    related = related_wines(session, wine.producer, wine.name, wine.vintage, exclude_id=wine.id)
+    pairs: list[tuple[Wine, str, float]] = []
+    if related.exact is not None:  # 띄어쓰기 등만 다른 사실상 같은 와인
+        pairs.append((related.exact, "same", 1.0))
+    pairs += [(w, "similar", score) for w, score in related.similar]
+    pairs += [(w, "other_vintage", 1.0) for w in related.other_vintages]
+    by_wine = tastings_by_wine(session, [w.id for w, _, _ in pairs])
+    return [
+        WineCandidate(wine=wine_list_item(session, w, by_wine.get(w.id, [])), reason=reason, score=score)  # type: ignore[arg-type]
+        for w, reason, score in pairs
+    ]
 
 
 @router.put("/{wine_id}", response_model=WineOut, status_code=201)
